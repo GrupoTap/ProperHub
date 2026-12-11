@@ -1,0 +1,19 @@
+# ProperCare-backlog#358 (item B5 da auditoria ProperCare-backlog#354): este repositório é público.
+# Nada de segredo, credencial ou lixo de sistema entra aqui por engano.
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+.clasprc.json
+credenciais*.json
+service-account*.json
+node_modules/
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
