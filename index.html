@@ -230,6 +230,11 @@ ZERO GAS, ZERO SQL. Par: sw.js properhub-v26 para properhub-v27. Bancada: _teste
   Bloco: "████ INICIO HUB v30 ████" no fim do arquivo. Bancada: _testes/T_HUB_V30.mjs
 -->
 <!--
+  ProperHub vNOVO663 — 🧑‍💼 O CARTÃO "MINHA ÁREA" (17/12/2026, ProperCare-backlog#663, Minha área e ponto 1/6): no topo do menu, só para
+  quem tem ficha ativa no RH (rpc rh_minha_ficha com o crachá do PIN; pinta com a última resposta do mesmo usuário e confirma em 2º plano).
+  Abre a página nova minha.html (MINHA_V1). Bloco "████ INICIO HUB vNOVO663 ████" no fim do arquivo. SQL RH_BASE ANTES. Zero GAS.
+-->
+<!--
   ProperHub v33 — ⏸️ CARDS "NOTAS FISCAIS" E "FINANCEIRO" ESCONDIDOS (22/10/2026, 11h, financeiro com Claude): a virada do financeiro
   foi adiada; o Omie continua. Só saíram da ORDEM_MODULOS; MODULOS e renderMenu continuam prontos. sw properhub-v33.
 
@@ -2874,5 +2879,64 @@ async function _v30TestarEdge() {
 })();
 </script>
 <!-- ████ FIM HUB v30 ████ -->
+<!-- ████ INICIO HUB vNOVO663 · 🧑‍💼 O CARTÃO "MINHA ÁREA" (ProperCare-backlog#663, Minha área e ponto 1/6) ████ -->
+<script>
+/* ProperHub vNOVO663 (ProperCare-backlog#663, D1): o cartão "Minha área" no topo do menu, para quem tem ficha ativa no RH
+   (o banco decide: rpc rh_minha_ficha com o crachá do PIN da sessão). Abre minha.html (página leve, neste repositório).
+   Pinta na hora com a última resposta guardada DESTE usuário e confirma no banco em 2º plano; sem crachá, sessão vencida,
+   sem rede ou SQL ausente: o cartão simplesmente não aparece (nada mais no menu muda). Embrulha renderMenu por window[nome].
+   Chave de volta: localStorage hub_vNOVO663 = off. Zero GAS. SQL: RH_BASE (rodar ANTES). */
+(function () {
+  'use strict';
+  if (window.HUB_RH_CARTAO) return;
+  var SUPA_URL_RH = 'https://mxczeemglrehadjualvi.supabase.co';
+  var SUPA_ANON_RH = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im14Y3plZW1nbHJlaGFkanVhbHZpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ0Mjg4NzUsImV4cCI6MjEwMDAwNDg3NX0.TPToXpuPS6PvNzADaFqc7r7P9TIsS4DtGwm-n-0IXDw';
+  var CH = 'hub_rh_cartao';
+  var ICO = 'M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z';
+  function off() { try { return localStorage.getItem('hub_vNOVO663') === 'off'; } catch (e) { return false; } }
+  function quem(s) { return String((s && (s.id_tecnico || (s.tecnico && s.tecnico.id))) || '').trim(); }
+  function crachaOk(s) { try { return !!(s && s.supa_token && s.token_at && Date.now() - new Date(s.token_at).getTime() < 8 * 3600e3); } catch (e) { return false; } }
+  function lembrado(id) { try { var c = JSON.parse(localStorage.getItem(CH) || 'null'); return c && c.id === id ? c : null; } catch (e) { return null; } }
+  function lembrar(id, tem) { try { localStorage.setItem(CH, JSON.stringify({ id: id, tem: !!tem, em: Date.now() })); } catch (e) {} }
+  function cartao(mostrar) {
+    var g = document.getElementById('modulos-grid'); if (!g) return;
+    var c = document.getElementById('hubRhCartao');
+    if (!mostrar) { if (c) c.remove(); return; }
+    if (c) { if (g.firstChild !== c) g.insertBefore(c, g.firstChild); return; }
+    c = document.createElement('a'); c.id = 'hubRhCartao'; c.className = 'modulo-card'; c.href = 'minha.html';
+    c.innerHTML = '<div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="' + ICO + '"/></svg></div>' +
+                  '<div class="card-label">Minha área</div><div class="card-arrow">›</div>';
+    c.addEventListener('click', function () { try { if (typeof marcarNavegando === 'function') marcarNavegando(c); } catch (e) {} });
+    g.insertBefore(c, g.firstChild);
+  }
+  var voo = 0;
+  function conferir(s) {
+    var id = quem(s); if (!id || !crachaOk(s)) { cartao(false); return; }
+    var c = lembrado(id); cartao(!!(c && c.tem));                 // pinta já com o que este usuário tinha
+    var meu = ++voo, ctl = null, t = null;
+    try { ctl = new AbortController(); t = setTimeout(function () { try { ctl.abort(); } catch (e) {} }, 12000); } catch (e) {}
+    fetch(SUPA_URL_RH + '/rest/v1/rpc/rh_minha_ficha', { method: 'POST', signal: ctl ? ctl.signal : undefined,
+      headers: { apikey: SUPA_ANON_RH, Authorization: 'Bearer ' + s.supa_token, 'Content-Type': 'application/json' }, body: JSON.stringify({ p: {} }) })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        if (meu !== voo || quem(s) !== quem(lerSessao())) return;    // trocou de usuário no meio: a resposta é de outro
+        if (!j) return;                                               // erro do banco: fica o que estava
+        lembrar(id, j.tem_ficha === true); cartao(j.tem_ficha === true);
+      }).catch(function () {}).then(function () { if (t) clearTimeout(t); });
+  }
+  function lerSessao() { try { return JSON.parse((typeof lerSessaoStorage === 'function' ? lerSessaoStorage() : localStorage.getItem('proper_session')) || 'null'); } catch (e) { return null; } }
+  window.HUB_RH_CARTAO = { conferir: conferir };
+  if (off() || typeof window.renderMenu !== 'function') return;
+  var orig = window.renderMenu;
+  window.renderMenu = function (session) {
+    var r = orig.apply(this, arguments);
+    try { conferir(session); } catch (e) { try { console.warn('[HUB vNOVO663] cartão Minha área:', e); } catch (x) {} }
+    return r;
+  };
+  // menu já pintado antes deste bloco (sessão guardada): confere uma vez
+  setTimeout(function () { try { var m = document.getElementById('tela-menu'); if (m && m.style.display !== 'none') conferir(lerSessao()); } catch (e) {} }, 300);
+})();
+</script>
+<!-- ████ FIM HUB vNOVO663 ████ -->
 </body>
 </html>
