@@ -8,12 +8,14 @@
 #    só para a `main`: workflow de outro branch (de uma PR) não o recebe.
 #  · arquivo próprio, sem outro gatilho: um job PULADO conta como verde para check obrigatório (por isso as estáticas
 #    rápidas moram em portao_estaticas.yml).
+#  · #648: só roda com a PR PRONTA (rascunho = job pulado; o GitHub não deixa mergear rascunho). Sem `edited`: salvar a
+#    descrição não refaz o portão — o caminho é Re-run ou um push; marcar pronta (ready_for_review) roda inteiro.
 # Vermelho = não dar merge. O nome do passo que reprovou aparece no log; o detalhe fica no link do backlog.
 name: portao
 
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened, edited, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
@@ -25,6 +27,7 @@ concurrency:
 jobs:
   portao:
     name: portão
+    if: github.event.pull_request.draft == false   # ProperCare-backlog#648: rascunho = só as estáticas (grátis)
     runs-on: ubuntu-latest
     timeout-minutes: 50
     environment: portao
