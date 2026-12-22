@@ -149,12 +149,14 @@ body{margin:0;background:var(--bg-app);color:var(--text-primary);font:15px/1.45 
 (function () {
   'use strict';
   var M = window.MINHA; if (!M) return;
-  var S = { tela: '', meus: null, os: [], fila: [], F: null, aviso: null, perg: '', enviando: false, busca: '' };
+  var S = { tela: '', meus: null, os: [], fila: [], F: null, aviso: null, foram: {}, perg: '', enviando: false, busca: '' };
   function $(id) { return document.getElementById(id); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function brl(v) { return Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); }
   function dia(iso) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? m[3] + '/' + m[2] + '/' + m[1] : ''; }
-  function hoje() { try { return new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' }); } catch (e) { return new Date().toISOString().slice(0, 10); } }
+  function relogio() { try { return new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' }); } catch (e) { return new Date().toISOString().slice(0, 10); } }
+  // o dia do servidor vale enquanto o relógio do aparelho não virar o dia
+  function hoje() { var r = relogio(); return S.dia && S.dia.local === r ? S.dia.banco : r; }
   function novoUid() { var a = new Uint8Array(12); crypto.getRandomValues(a); return 'cn' + Array.prototype.map.call(a, function (x) { return ('0' + x.toString(16)).slice(-2); }).join(''); }
   function guarda(k, v) { try { localStorage.setItem(k, JSON.stringify({ de: M.eu(), v: v })); } catch (e) {} }
   function lida(k) { try { var g = JSON.parse(localStorage.getItem(k) || 'null'); return g && g.de && g.de === M.eu() ? g.v : null; } catch (e) { return null; } }
@@ -162,7 +164,7 @@ body{margin:0;background:var(--bg-app);color:var(--text-primary);font:15px/1.45 
   // ── o banco: erro com .tipo 'rede' (tenta depois) · 'login' (espera entrar de novo) · 'regra' (o banco recusou: mostra o motivo) ──
   function falha(msg, tipo) { var e = new Error(msg); e.tipo = tipo; return e; }
   async function chamar(url, op) {
-    var s = M.sessao(); if (!M.crachaOk(s)) throw falha('Entre de novo pelo Hub para enviar.', 'login');
+    var s = op.s || M.sessao(); if (!M.crachaOk(s)) throw falha('Entre de novo pelo Hub para enviar.', 'login');
     var c = new AbortController(), t = setTimeout(function () { c.abort(); }, op.prazo || 20000), r, txt = '';
     try {
       r = await fetch(M.url + url, { method: op.method || 'POST', body: op.body, signal: c.signal,
@@ -178,7 +180,7 @@ body{margin:0;background:var(--bg-app);color:var(--text-primary);font:15px/1.45 
     if (r.status === 404) throw falha('Canhotos indisponível: avise o escritório.', 'rede');
     throw falha(String((j && j.message) || 'O servidor recusou.'), 'regra');
   }
-  function rpc(fn, p) { return chamar('/rest/v1/rpc/' + fn, { body: JSON.stringify({ p: p || {} }), headers: { 'Content-Type': 'application/json' } }); }
+  function rpc(fn, p, s) { return chamar('/rest/v1/rpc/' + fn, { s: s, body: JSON.stringify({ p: p || {} }), headers: { 'Content-Type': 'application/json' } }); }
 
   // ── a fila no aparelho ──
   var _db = null;
@@ -186,40 +188,45 @@ body{margin:0;background:var(--bg-app);color:var(--text-primary);font:15px/1.45 
     return _db || (_db = new Promise(function (ok, nao) {
       var r = indexedDB.open('minha_canhotos', 1);
       r.onupgradeneeded = function () { r.result.createObjectStore('fila', { keyPath: 'uid' }); };
-      r.onsuccess = function () { ok(r.result); }; r.onerror = function () { _db = null; nao(r.error); };
+      r.onsuccess = function () { r.result.onclose = r.result.onversionchange = function () { _db = null; }; ok(r.result); }; r.onerror = function () { _db = null; nao(r.error); };
     }));
   }
   async function noBanco(modo, f) {
-    var d = await db();
-    return new Promise(function (ok, nao) { var t = d.transaction('fila', modo), q = f(t.objectStore('fila')); t.oncomplete = function () { ok(q && q.result); }; t.onerror = t.onabort = function () { nao(t.error); }; });
+    var d = await db(), t;
+    try { t = d.transaction('fila', modo); } catch (e) { _db = null; d = await db(); t = d.transaction('fila', modo); }      // o navegador fechou a ligação (volta do segundo plano)
+    return new Promise(function (ok, nao) { var q = f(t.objectStore('fila')); t.oncomplete = function () { ok(q && q.result); }; t.onerror = t.onabort = function () { nao(t.error); }; });
   }
   async function lerFila() {
-    try { var L = await noBanco('readonly', function (s) { return s.getAll(); }); S.fila = (L || []).filter(function (x) { return x.dono === M.eu(); }).sort(function (a, b) { return a.em - b.em; }); } catch (e) { S.fila = []; }
+    try { var L = await noBanco('readonly', function (s) { return s.getAll(); }); S.fila = (L || []).filter(function (x) { return x.dono === M.eu(); }).sort(function (a, b) { return a.em - b.em; }); S.filaErro = false; } catch (e) { S.filaErro = true; }
     return S.fila;
   }
   function porNaFila(it) { return noBanco('readwrite', function (s) { return s.put(it); }); }
   function tirarDaFila(uid) { return noBanco('readwrite', function (s) { return s.delete(uid); }); }
 
   async function enviarUm(it) {
-    var r = await rpc('rh_canhoto_reservar', Object.assign({ uid: it.uid, bytes: it.foto.byteLength }, it.dados));
-    if (!r.ja) {
+    // o mesmo crachá nos três passos: se outra pessoa entrar no meio, este canhoto não muda de dono
+    var s = M.sessao(); if (M.eu() !== it.dono) throw falha('Outra pessoa entrou neste aparelho.', 'login');
+    var r = await rpc('rh_canhoto_reservar', Object.assign({ uid: it.uid, dono: it.dono, bytes: it.foto.byteLength }, it.dados), s);
+    if (!r.ja) try {
       // "já existe" ou recusa: a foto pode ter subido antes da queda; quem diz é a confirmação
-      await chamar('/storage/v1/object/' + r.bucket + '/' + r.path, { body: new Blob([it.foto], { type: 'image/jpeg' }), headers: { 'Content-Type': 'image/jpeg' }, prazo: 60000, cru: true });
-      var c = await rpc('rh_canhoto_confirmar', { uid: it.uid });
+      await chamar('/storage/v1/object/' + r.bucket + '/' + r.path, { s: s, body: new Blob([it.foto], { type: 'image/jpeg' }), headers: { 'Content-Type': 'image/jpeg' }, prazo: 60000, cru: true });
+      var c = await rpc('rh_canhoto_confirmar', { uid: it.uid }, s);
       if (!c.ok && c.motivo === 'recusado') throw falha('A foto não chegou inteira. Fotografe de novo.', 'regra');
       if (!c.ok) throw falha('A foto ainda não subiu.', 'rede');
-    }
+    } catch (e) { e.so = e.tipo === 'rede'; throw e; }                      // a reserva passou: o problema é deste item, não da rede toda
   }
-  var rodando = null;
+  var rodando = null, depois = null;
   function subir() {
-    if (rodando) return rodando;
+    if (outroDono()) return Promise.resolve(0);
+    if (rodando) return depois || (depois = rodando.then(function () { depois = null; return subir(); }));      // o que entrou agora vai na próxima volta
     var faz = async function () {
       var L = await lerFila(), foi = 0;
       for (var i = 0; i < L.length; i++) {
         var it = L[i]; if (it.parado) continue;
-        try { await enviarUm(it); await tirarDaFila(it.uid); foi++; }
+        try { await enviarUm(it); S.foram[it.uid] = 1; await tirarDaFila(it.uid); foi++; }
         catch (e) {
           if (e.tipo === 'regra') { it.parado = e.message; await porNaFila(it).catch(function () {}); continue; }
+          if (e.so) continue;
           break;                                                            // sem rede ou sem login: fica para depois
         }
       }
@@ -231,8 +238,11 @@ body{margin:0;background:var(--bg-app);color:var(--text-primary);font:15px/1.45 
     rodando = (navigator.locks ? navigator.locks.request('minha_canhotos', faz) : faz()).catch(function () { return 0; }).then(function (n) { rodando = null; repintar(); return n; });
     return rodando;
   }
+  // outra pessoa entrou neste navegador: nada do que a primeira abriu fica à vista nem segue no nome da segunda
+  function outroDono() { var q = M.eu(); if (!S.quem) S.quem = q; if (!q || q === S.quem) return false; location.reload(); return true; }
   async function atualizar() {
-    try { S.meus = await rpc('rh_canhoto_meus'); guarda('minha_canhotos_v1', S.meus); S.velho = false; }
+    if (S.semLogin) return;
+    try { S.meus = await rpc('rh_canhoto_meus'); guarda('minha_canhotos_v1', S.meus); S.velho = false; S.erroLer = ''; S.dia = { local: relogio(), banco: S.meus.hoje }; }
     catch (e) { S.meus = S.meus || lida('minha_canhotos_v1'); S.velho = true; S.erroLer = e.message; }
   }
   async function lerOS(q) {
@@ -266,7 +276,7 @@ body{margin:0;background:var(--bg-app);color:var(--text-primary);font:15px/1.45 
     var velho = $('cnArq'); if (velho) velho.remove();
     i.addEventListener('change', async function () {
       var a = i.files && i.files[0]; i.remove(); if (!a) return;
-      var F = pre || {}; S.F = Object.assign({ valor: '', dia: hoje(), oque: '', deOs: null, osId: '', de: '' }, F); S.aviso = null; S.perg = '';
+      var F = pre || {}; S.F = Object.assign({ valor: '', dia: hoje(), oque: '', deOs: null, osId: '', de: '' }, F); S.F.nova = true; S.sair = false; S.aviso = null; S.perg = '';
       try { S.F.foto = await reduzir(a); if (S.F.url) URL.revokeObjectURL(S.F.url); S.F.url = URL.createObjectURL(new Blob([S.F.foto], { type: 'image/jpeg' })); }
       catch (e) { S.aviso = { t: 'e', m: e.message }; }
       ir('novo');
@@ -317,6 +327,7 @@ body{margin:0;background:var(--bg-app);color:var(--text-primary);font:15px/1.45 
   function pintarFim() { var el = $('cnFim'); if (el) { el.innerHTML = fim(); if ((S.perg || S.aviso) && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' }); } }
   var SIT = { enviado: ['', 'enviado'], conferido: ['k', 'conferido'], devolvido: ['d', 'devolvido'] };
   function oque(c) { return c.descricao || c.loja || ''; }
+  function naoTem(id) { return '<label class="cn-r" for="cnM">Por que não tem?</label><input class="cn-c" id="cnM" maxlength="200" autocomplete="off" placeholder="ex.: perdi o canhoto"><div class="cn-l"><button type="button" class="cn-b p" data-cn="responder" data-id="' + id + '">Responder</button><button type="button" class="cn-b" data-cn="fecha">Voltar</button></div>'; }
   function meus() {
     titulo('Meus canhotos');
     var m = S.meus || {}, P = m.pedidos || [], C = m.canhotos || [], h = '', mes = '';
@@ -325,25 +336,28 @@ body{margin:0;background:var(--bg-app);color:var(--text-primary);font:15px/1.45 
     h += '<button type="button" class="cn-b p w" data-cn="foto" style="margin-bottom:14px">📷 Fotografar canhoto</button>' + (S.aviso ? '<div style="margin-bottom:14px">' + faixa() + '</div>' : '');
     if (P.length) h += '<div class="sec"><h2>O ESCRITÓRIO PEDIU</h2>' + P.map(function (c) {
       return '<div class="cn-it"><b>' + esc(brl(c.valor)) + (oque(c) ? ' · ' + esc(oque(c)) : '') + '</b><small>compra de ' + dia(c.data) + '</small>' +
-        (S.resp === c.id ? '<label class="cn-r" for="cnM">Por que não tem?</label><input class="cn-c" id="cnM" maxlength="200" autocomplete="off" placeholder="ex.: perdi o canhoto"><div class="cn-l"><button type="button" class="cn-b p" data-cn="responder" data-id="' + c.id + '">Responder</button><button type="button" class="cn-b" data-cn="fecha">Voltar</button></div>'
+        (S.resp === c.id ? naoTem(c.id)
           : '<div class="cn-l"><button type="button" class="cn-b p" data-cn="atender" data-id="' + c.id + '">Fotografar</button><button type="button" class="cn-b" data-cn="naotenho" data-id="' + c.id + '">Não tenho</button></div>') + '</div>'; }).join('') + '</div>';
+    if (S.filaErro) h += '<div class="cn-av e" style="margin-bottom:14px">Não deu para ler os canhotos guardados neste celular. Feche a página e abra de novo.</div>';
     if (S.fila.length) h += '<div class="sec"><h2>NESTE CELULAR</h2>' + S.fila.map(function (x) {
       return '<div class="cn-it"><div class="cn-x"><b>' + esc(brl(x.dados.valor)) + (x.dados.descricao ? ' · ' + esc(x.dados.descricao) : '') + '</b><span class="cn-s ' + (x.parado ? 'd' : 'g') + '">' + (x.parado ? 'não enviado' : rodando && navigator.onLine !== false ? 'enviando' : 'sem sinal') + '</span></div><small>' +
-        (x.parado ? 'Motivo: ' + esc(x.parado) : 'guardado no celular, sobe sozinho') + '</small>' +
+        (x.parado ? 'Motivo: ' + esc(x.parado) : S.semLogin ? 'guardado no celular, sobe quando você entrar' : 'guardado no celular, sobe sozinho') + '</small>' +
         (x.parado ? '<div class="cn-l"><button type="button" class="cn-b" data-cn="corrigir" data-id="' + x.uid + '">Corrigir</button><button type="button" class="cn-b" data-cn="descartar" data-id="' + x.uid + '">' + (S.cert === x.uid ? 'Toque de novo para apagar' : 'Apagar') + '</button></div>' : '') + '</div>'; }).join('') + '</div>';
     var tot = {}; C.forEach(function (c) { var k = c.data.slice(0, 7); tot[k] = (tot[k] || 0) + Number(c.valor); });
     C.forEach(function (c) {
       var k = c.data.slice(0, 7), s = SIT[c.estado] || ['', c.estado];
       if (k !== mes) { h += (mes ? '</div>' : '') + '<div class="sec"><h2>' + esc(new Date(k + '-15T12:00:00').toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }).toUpperCase()) + ' · ' + esc(brl(tot[k])) + '</h2>'; mes = k; }
       h += '<div class="cn-it"><div class="cn-x"><b>' + esc(brl(c.valor)) + (oque(c) ? ' · ' + esc(oque(c)) : '') + '</b><span class="cn-s ' + s[0] + '">' + s[1] + '</span></div><small>' + dia(c.data) + (c.os_numero ? ' · OS ' + esc(c.os_numero) : '') + '</small>' +
-        (c.estado === 'devolvido' ? '<small>Motivo: ' + esc(c.motivo) + '</small><button type="button" class="cn-b w" style="margin-top:8px" data-cn="denovo" data-id="' + c.id + '">Fotografar de novo</button>' : '') +
+        (c.estado === 'devolvido' ? '<small>Motivo: ' + esc(c.motivo) + '</small><button type="button" class="cn-b w" style="margin-top:8px" data-cn="denovo" data-id="' + c.id + '">Fotografar de novo</button>' : '') + (S.resp === c.id ? naoTem(c.id) : '') +
+        (c.estado === 'devolvido' && S.resp !== c.id ? '<button type="button" class="cn-lk" data-cn="naotenho" data-id="' + c.id + '">Não tenho mais</button>' : '') +
         '<button type="button" class="cn-lk" data-cn="ver" data-id="' + c.id + '">Ver a foto</button>' +
         (c.estado === 'enviado' ? '<button type="button" class="cn-lk" data-cn="cancelar" data-id="' + c.id + '">' + (S.cert === c.id ? 'Toque de novo para cancelar' : 'Cancelar') + '</button>' : '') + '</div>';
     });
     if (mes) h += '</div>';
-    if (!S.meus) h += S.velho ? '<div class="aviso"><b>Sem conexão</b>Os canhotos enviados aparecem quando o sinal voltar.</div>' : '<div class="sec"><div class="esq"></div><div class="esq" style="width:70%"></div></div>';
+    if (S.semLogin) h += '<div class="aviso"><b>Entre de novo pelo Hub</b>Os canhotos já enviados aparecem depois do login.<br><a href="index.html">Ir para o Hub</a></div>';
+    else if (!S.meus) h += S.velho ? '<div class="aviso"><b>Os enviados não apareceram</b>' + esc(S.erroLer) + '</div>' : '<div class="sec"><div class="esq"></div><div class="esq" style="width:70%"></div></div>';
     else if (!C.length && !P.length && !S.fila.length) h += '<div class="aviso"><b>Nenhum canhoto ainda</b>Fotografe o canhoto logo depois da compra.</div>';
-    else if (S.velho) h += '<div class="pe">Sem conexão: lista da última leitura.</div>';
+    else if (S.velho) h += '<div class="pe">Lista da última leitura. ' + esc(S.erroLer) + '</div>';
     M.corpo.innerHTML = h;
   }
   function pintar() { if (S.tela === 'novo' && S.F) novo(); else if (S.tela === 'meus') meus(); }
@@ -358,11 +372,11 @@ body{margin:0;background:var(--bg-app);color:var(--text-primary);font:15px/1.45 
     pintar(); try { window.scrollTo(0, 0); } catch (e) {}
     if (t === 'novo') lerOS('').then(function (L) { S.os = L; var el = $('cnOs'); if (el && !S.busca) el.innerHTML = osLinhas(); });
   }
-  function sair() { S.tela = ''; S.F = null; S.aviso = null; S.perg = ''; S.sair = false; S.busca = ''; titulo('Minha área'); M.inicio(); }
+  function sair() { S.tela = ''; S.F = null; S.aviso = null; S.perg = ''; S.sair = false; S.busca = ''; titulo('Minha área'); M.inicio(); if (S.semLogin) semLogin(); }
 
   // ── o que se toca ──
   async function enviar(certo) {
-    var F = S.F; if (!F || S.enviando) return;
+    var F = S.F; if (!F || S.enviando || outroDono()) return;
     S.aviso = null;
     var erro = !F.foto ? 'Fotografe o canhoto primeiro.' : !(F.valor > 0) ? 'Digite o valor.' : F.deOs === null ? 'É de uma OS? Toque em Sim ou Não.' : F.deOs && !F.osId ? 'Escolha a OS da compra.' : !F.dia || F.dia > hoje() ? 'Confira o dia da compra.' : '';
     if (erro) { S.aviso = { t: 'e', m: erro }; S.perg = ''; pintarFim(); return; }
@@ -373,16 +387,19 @@ body{margin:0;background:var(--bg-app);color:var(--text-primary);font:15px/1.45 
       if (S.perg) { S.sair = false; pintarFim(); return; }
     }
     S.enviando = true;
+    var u = F.uid && !F.nova ? F.uid : novoUid();                          // foto trocada = envio novo: o caminho antigo já pode ter a foto velha
+    var it = { uid: u, dono: S.quem, em: Date.now(), foto: F.foto, dados: { valor: F.valor.toFixed(2), data: F.dia, descricao: F.oque.trim(), de_os: F.deOs, os_id: F.deOs ? F.osId : '', de: F.de || '' } };
     try {
-      await porNaFila({ uid: F.uid || novoUid(), dono: M.eu(), em: Date.now(), foto: F.foto, dados: { valor: F.valor.toFixed(2), data: F.dia, descricao: F.oque.trim(), de_os: F.deOs, os_id: F.deOs ? F.osId : '', de: F.de || '' } });
-    } catch (e) { S.enviando = false; S.perg = ''; S.aviso = { t: 'e', m: 'Não coube no celular: libere espaço e toque em Enviar de novo. O canhoto NÃO foi guardado.' }; pintarFim(); return; }
+      await noBanco('readwrite', function (s) { if (F.uid && F.uid !== u) s.delete(F.uid); return s.put(it); });
+    } catch (e) { S.enviando = false; S.perg = ''; S.aviso = { t: 'e', m: (e && e.name === 'QuotaExceededError' ? 'Não coube no celular: libere espaço' : 'O celular não deixou guardar: feche outras abas') + ' e toque em Enviar de novo. O canhoto NÃO foi guardado.' }; pintarFim(); return; }
     S.enviando = false;
     var v = F.valor; if (F.url) URL.revokeObjectURL(F.url); S.F = null; S.busca = '';
-    if (rodando) await rodando;
-    var p = subir(); ir('meus'); var n = await p;
-    if (S.tela !== 'meus') return;
-    S.aviso = n ? { t: 'k', m: 'Enviado · ' + brl(v) } : S.fila.some(function (x) { return x.parado; }) ? { t: 'e', m: 'O canhoto não foi aceito: veja o motivo abaixo.' } : M.crachaOk(M.sessao()) ? { t: '', m: 'Guardado no celular. Sobe sozinho quando houver sinal.' } : { t: '', m: 'Guardado no celular. Entre de novo pelo Hub para enviar.' };
-    meus();
+    S.aviso = { t: '', m: 'Enviando · ' + brl(v) + '…' }; S.fila = S.fila.filter(function (x) { return x.uid !== u && x.uid !== F.uid; }).concat(it); S.ultimo = u; ir('meus');
+    await subir();
+    if (S.ultimo !== u) return;                                            // já mandou outro: a faixa é do mais recente
+    var meu = S.fila.filter(function (x) { return x.uid === u; })[0];
+    S.aviso = S.foram[u] ? { t: 'k', m: 'Enviado · ' + brl(v) } : meu && meu.parado ? { t: 'e', m: 'O canhoto não foi aceito: veja o motivo abaixo.' } : M.crachaOk(M.sessao()) ? { t: '', m: 'Guardado no celular. Sobe sozinho quando houver sinal e a Minha área estiver aberta.' } : { t: '', m: 'Guardado no celular. Entre de novo pelo Hub para enviar.' };
+    if (S.tela === 'meus') repintar(); else S.aviso = null;
   }
   function doId(id) { var m = S.meus || {}; return (m.pedidos || []).concat(m.canhotos || []).filter(function (c) { return c.id === id; })[0]; }
   function deNovo(c) { return { valor: Number(c.valor), dia: c.data, oque: c.descricao || '', deOs: c.estado === 'pedido' ? null : !!c.de_os, osId: c.os_id || '', os: c.os_id ? { id: c.os_id, numero: c.os_numero || '', cliente: '' } : null, de: c.id }; }
@@ -401,7 +418,8 @@ body{margin:0;background:var(--bg-app);color:var(--text-primary);font:15px/1.45 
   document.addEventListener('click', function (ev) {
     var b = ev.target.closest && ev.target.closest('[data-cn],[data-cnsn],[data-cnos],[data-cnfr]'); if (!b) return;
     var F = S.F, a = b.getAttribute('data-cn'), id = b.getAttribute('data-id');
-    if (b.hasAttribute('data-cnsn')) { F.deOs = b.getAttribute('data-cnsn') === '1'; S.aviso = null; S.perg = ''; pintar(); return; }
+    if (!F && (!a || /^(outra|enviar|enviarja|outrodia)$/.test(a))) return;
+    if (b.hasAttribute('data-cnsn')) { F.deOs = b.getAttribute('data-cnsn') === '1'; S.aviso = null; S.perg = ''; S.sair = false; pintar(); return; }
     if (b.hasAttribute('data-cnos')) { F.osId = b.getAttribute('data-cnos'); F.os = S.os.filter(function (o) { return o.id === F.osId; })[0] || F.os; $('cnOs').innerHTML = osLinhas(); return; }
     if (b.hasAttribute('data-cnfr')) { F.oque = b.getAttribute('data-cnfr'); $('cnQ').value = F.oque; return; }
     if (a !== 'cancelar' && a !== 'descartar') S.cert = '';
@@ -429,7 +447,7 @@ body{margin:0;background:var(--bg-app);color:var(--text-primary);font:15px/1.45 
     else if (i.id === 'cnD') F.dia = i.value;
     else if (i.id === 'cnBusca') { S.busca = i.value; clearTimeout(tBusca); tBusca = setTimeout(async function () { var q = S.busca.trim(), L = await lerOS(q); if (S.busca.trim() === q) { S.os = L; var el = $('cnOs'); if (el) el.innerHTML = osLinhas(); } }, 250); }
     else return;
-    if (i.id !== 'cnBusca' && (S.perg || S.aviso)) { S.perg = ''; S.aviso = null; pintarFim(); }
+    if (i.id !== 'cnBusca' && (S.perg || S.aviso)) { S.perg = ''; S.aviso = null; S.sair = false; pintarFim(); }
   });
   // Voltar: o ‹ da tela e o do aparelho fazem o mesmo; canhoto começado pergunta antes de sair
   function voltar() { try { if (history.state && history.state.cn) { history.back(); return; } } catch (e) {} sair(); }
@@ -441,10 +459,20 @@ body{margin:0;background:var(--bg-app);color:var(--text-primary);font:15px/1.45 
     sair();
   });
 
-  document.addEventListener('minha:pintou', function () { if (S.tela) { pintar(); return; } S.meus = S.meus || lida('minha_canhotos_v1'); cartao(); if (!S.leu) { S.leu = true; lerFila().then(repintar); atualizar().then(repintar); subir(); } });
+  // crachá vencido e sem sinal para entrar: ainda dá para fotografar; nada do servidor aparece, e o envio espera o login
+  async function semLogin() {
+    if (!M.eu()) return;
+    S.semLogin = true; S.quem = M.eu(); await lerFila();
+    if (S.tela || (!S.fila.length && !lida('minha_canhotos_v1'))) return;      // nunca usou neste aparelho: só o convite para entrar
+    var d = document.createElement('div'); d.className = 'sec'; d.style.marginTop = '14px'; d.innerHTML = '<div data-parte="Canhotos"></div>'; M.corpo.appendChild(d); cartao();
+  }
+  function entrou() { if (S.semLogin && S.tela !== 'novo' && M.crachaOk(M.sessao())) location.reload(); }
+  window.addEventListener('storage', function (ev) { if (ev.key === 'proper_session' && !outroDono()) entrou(); });
+  document.addEventListener('minha:pintou', function () { if (outroDono()) return; if (S.tela) { pintar(); return; } S.meus = S.meus || lida('minha_canhotos_v1'); cartao(); if (!S.leu) { S.leu = true; lerFila().then(repintar); atualizar().then(repintar); subir(); } });
   window.addEventListener('online', function () { subir(); });
-  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && S.leu) subir(); });
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && !outroDono()) { entrou(); if (S.leu) subir(); } });
   setInterval(function () { if (S.fila.some(function (x) { return !x.parado; }) && navigator.onLine !== false) subir(); }, 60000);
+  if (!M.crachaOk(M.sessao())) semLogin();
   try { if (history.state && history.state.cn) history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
 })();
 </script>
