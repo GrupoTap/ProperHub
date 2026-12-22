@@ -82,10 +82,19 @@ body{margin:0;background:var(--bg-app);color:var(--text-primary);font:15px/1.45 
          '<div class="lin"><span>Jornada</span><b>' + esc(dias(j.dias)) + ' · ' + esc(j.entrada) + '–' + esc(j.saida) +
            '<small>almoço ' + horas(j.almoco_min) + ' · ' + horas(j.semana_min) + ' por semana</small></b></div>' +
          '<div class="lin"><span>Bate ponto</span><b>' + (f.bate_ponto ? 'Sim' : 'Não') + '</b></div></div>';
-    h += '<div class="grade">' + PARTES.map(function (p) { return '<div class="parte"><div class="ico" aria-hidden="true">' + p[0] + '</div><b>' + esc(p[1]) + '</b><small>em breve</small></div>'; }).join('') + '</div>';
+    h += '<div class="grade">' + PARTES.map(function (p) { return '<div class="parte" data-parte="' + esc(p[1]) + '"><div class="ico" aria-hidden="true">' + p[0] + '</div><b>' + esc(p[1]) + '</b><small>em breve</small></div>'; }).join('') + '</div>';
     h += '<div class="pe">Algum dado errado? Fale com o RH.</div>';
     corpo.innerHTML = h;
+    MINHA.d = d;
+    try { document.dispatchEvent(new CustomEvent('minha:pintou', { detail: d })); } catch (e) {}
   }
+  /* As partes (Ponto, Diárias, Canhotos…) moram em blocos próprios: ouvem 'minha:pintou' e enchem o seu [data-parte="Nome"];
+     MINHA.inicio() volta ao começo. Sem sinal, a página abre com a última ficha lida neste aparelho (sem o CPF), da mesma pessoa. */
+  var MINHA = window.MINHA = { d: null, corpo: corpo, sessao: sessao, crachaOk: crachaOk, url: SUPA_URL, anon: SUPA_ANON,
+    eu: function () { var s = sessao() || {}; return String(s.id_tecnico || (s.tecnico && s.tecnico.id) || ''); },
+    inicio: function () { if (MINHA.d) pintar(MINHA.d); else carregar(); } };
+  function guardar(d) { try { var c = JSON.parse(JSON.stringify(d)); delete c.ficha.cpf; localStorage.setItem('minha_ficha_v1', JSON.stringify({ de: MINHA.eu(), d: c })); } catch (e) {} }
+  function guardada() { try { var g = JSON.parse(localStorage.getItem('minha_ficha_v1') || 'null'); return g && g.de && g.de === MINHA.eu() ? g.d : null; } catch (e) { return null; } }
   async function carregar() {
     var s = sessao();
     if (!crachaOk(s)) { aviso('Entre de novo pelo Hub', 'A sua sessão venceu ou é de antes do login com PIN.', '<a href="index.html">Ir para o Hub</a>'); return; }
@@ -96,12 +105,13 @@ body{margin:0;background:var(--bg-app);color:var(--text-primary);font:15px/1.45 
         headers: { apikey: SUPA_ANON, Authorization: 'Bearer ' + s.supa_token, 'Content-Type': 'application/json' }, body: JSON.stringify({ p: {} }) });
       try { j = await r.json(); } catch (e) { j = null; }
     } catch (e) {
+      var g = guardada(); if (g) { g.semSinal = true; pintar(g); return; }
       aviso('Sem conexão', 'Não deu para falar com o servidor.', '<button type="button" id="denovo">Tentar de novo</button>'); return;
     } finally { if (t) clearTimeout(t); }
     if (r.status === 401 || r.status === 403 || (j && j.code === '42501')) { aviso('Entre de novo pelo Hub', 'O servidor não reconheceu a sua sessão.', '<a href="index.html">Ir para o Hub</a>'); return; }
     if (!r.ok || !j) { aviso('A Minha área não abriu', String((j && j.message) || ('Erro ' + r.status)), '<button type="button" id="denovo">Tentar de novo</button>'); return; }
     if (j.tem_ficha !== true) { aviso('Sem ficha no RH', 'O seu cadastro de funcionário ainda não foi feito. Fale com o RH.', '<a href="index.html">Voltar ao Hub</a>'); return; }
-    pintar(j);
+    guardar(j); pintar(j);
   }
   corpo.addEventListener('click', function (ev) { if (ev.target && ev.target.id === 'denovo') { corpo.innerHTML = '<div class="sec"><div class="esq"></div></div>'; carregar(); } });
   try { var m = document.querySelector('meta[name="app-build"]'); document.getElementById('versao').textContent = 'Minha área · ' + (m ? m.content : ''); } catch (e) {}
