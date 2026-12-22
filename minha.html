@@ -1277,7 +1277,8 @@ try{
   async function lerFila() {
     var L = []; try { L = (await filaOp('readonly', function (s) { return s.getAll(); })) || []; } catch (e) { semBanco = true; }
     minhas = L.concat(memoria).filter(function (x) { return x.quem === M.eu(); }).sort(function (a, b) { return a.toque - b.toque; });
-    ls('ponto_fila', { de: M.eu(), v: minhas.length });
+    var vao = minhas.filter(function (x) { return !x.parada; }).map(function (x) { return x.uid; });
+    ls('ponto_fila', { de: M.eu(), v: minhas.length }); ls('minha_ponto_v1:' + M.eu(), vao.length ? { fila: vao } : null);   // a 2ª chave é a que o Hub olha para abrir a Minha área escondida e subir a fila
     return minhas;
   }
 
@@ -1444,13 +1445,13 @@ try{
   }
   // a câmera DENTRO da página (a do sistema pode fechar o navegador no Android e perder a batida); sem ela, a do sistema
   function reduzir(fonte, w, h) { return new Promise(function (ok) { var k = Math.min(1, 320 / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k); c.getContext('2d').drawImage(fonte, 0, 0, c.width, c.height); c.toBlob(ok, 'image/jpeg', 0.6); }); }
-  function doSistema() {
+  function doSistema() {                                                                               // o toque tem de ser no próprio botão: fora de um toque o celular não abre a câmera
     return new Promise(function (ok) {
-      var i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.setAttribute('capture', 'user'); i.style.display = 'none'; document.body.appendChild(i);
-      i.addEventListener('cancel', function () { i.remove(); ok(null); });
-      i.addEventListener('change', function () { var f = i.files && i.files[0]; i.remove(); if (!f) return ok(null); var im = new Image(), u = URL.createObjectURL(f);
-        im.onload = function () { reduzir(im, im.naturalWidth, im.naturalHeight).then(function (b) { URL.revokeObjectURL(u); ok(b); }); }; im.onerror = function () { URL.revokeObjectURL(u); ok(null); }; im.src = u; });
-      i.click();
+      var d = document.createElement('div'); d.className = 'pt-cam'; d.innerHTML = '<p style="flex:1;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;margin:0">A câmera não abriu dentro da página. Use a câmera do celular.</p><div><button type="button" class="pt-b">Cancelar</button><label class="pt-b p">Abrir a câmera<input type="file" accept="image/*" capture="user" style="position:absolute;opacity:0;width:1px;height:1px"></label></div>';
+      document.body.appendChild(d); var fim = function (r) { d.remove(); ok(r); };
+      d.querySelector('button').addEventListener('click', function () { fim(null); });
+      d.querySelector('input').addEventListener('change', function () { var f = this.files && this.files[0]; if (!f) return; var im = new Image(), u = URL.createObjectURL(f);
+        im.onload = function () { reduzir(im, im.naturalWidth, im.naturalHeight).then(function (b) { URL.revokeObjectURL(u); fim(b); }); }; im.onerror = function () { URL.revokeObjectURL(u); fim(null); }; im.src = u; });
     });
   }
   async function camera() {
@@ -1641,12 +1642,14 @@ try{
   setInterval(tentar, 30000);
   var off = false; try { off = localStorage.getItem('ponto_off') === '1'; } catch (e) {}
   if (off) { lerFila().then(tentar); return; }
-  document.addEventListener('minha:pintou', function (ev) {
-    var f = (ev.detail && ev.detail.ficha) || {}; if (!f.bate_ponto || f.vinculo !== 'clt') return;
+  function chegou(d) {
+    var f = (d && d.ficha) || {}; if (!f.bate_ponto || f.vinculo !== 'clt') return;
     if (!P) P = meu('ponto_dia');
     pintou();
     lerFila().then(function () { agendar(); if (!tela) pintarCartao(); return dia_().then(function () { if (!tela) { if (el('ptCartao')) pintarCartao(); else pintou(); } }).catch(function () {}); }).then(tentar);
-  });
+  }
+  document.addEventListener('minha:pintou', function (ev) { chegou(ev.detail); });
+  if (M.d) { chegou(M.d); return; }                                                                    // a página pintou antes de este bloco carregar
   // sessão vencida: quem já usou o ponto neste aparelho continua podendo bater (o PIN da batida renova a sessão)
   (function () {
     var s = M.sessao(); if (!s || M.crachaOk(s)) return;
