@@ -97,6 +97,7 @@ body{margin:0;background:var(--bg-app);color:var(--text-primary);font:15px/1.45 
   function guardada() { try { var g = JSON.parse(localStorage.getItem('minha_ficha_v1') || 'null'); return g && g.de && g.de === MINHA.eu() ? g.d : null; } catch (e) { return null; } }
   async function carregar() {
     var s = sessao();
+    if (!crachaOk(s) && navigator.onLine === false && guardada()) { var v = guardada(); v.semSinal = true; pintar(v); return; }   // sem sinal não há como entrar de novo: marca aqui e sobe depois do login
     if (!crachaOk(s)) { aviso('Entre de novo pelo Hub', 'A sua sessão venceu ou é de antes do login com PIN.', '<a href="index.html">Ir para o Hub</a>'); return; }
     var r = null, j = null, ctl = null, t = null;
     try { ctl = new AbortController(); t = setTimeout(function () { try { ctl.abort(); } catch (e) {} }, 15000); } catch (e) {}
@@ -149,7 +150,7 @@ body{margin:0;background:var(--bg-app);color:var(--text-primary);font:15px/1.45 
   'use strict';
   var MES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
   var SEM = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
-  var S = { aberta: false, empurrou: false, dia: '', trocando: false, escolha: {}, feitos: 0, enviando: false, parado: '', erro: '' };
+  var S = { aberta: false, empurrou: false, dia: '', navegou: false, trocando: false, escolha: {}, feitos: 0, enviando: false, parado: '', erro: '', eu: '' };
 
   function T(s) { return String(s == null ? '' : s).trim(); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -162,22 +163,31 @@ body{margin:0;background:var(--bg-app);color:var(--text-primary);font:15px/1.45 
   function uid() { return 'dia-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12); }
 
   // ── o que fica no celular: por pessoa — as últimas leituras (um mês cada), a fila e os avisos ───────────────────────────
-  function chave() { return 'minha_diarias_v1:' + MINHA.eu(); }
+  function chave() { return 'minha_diarias_v1:' + S.eu; }
+  // a página é de quem a abriu: outra pessoa entrou (noutra aba, pelo Hub) ⇒ recomeça com ela, sem gravar nada
+  function outra() { if (!S.eu || S.eu === MINHA.eu()) return false; location.replace(location.pathname); return true; }
   function ler() {
     var g = null; try { g = JSON.parse(localStorage.getItem(chave()) || 'null'); } catch (e) {}
     g = g && typeof g === 'object' ? g : {};
-    return { meses: g.meses || {}, recebe: g.recebe, dif: g.dif || 0, de: g.de || '', valor: g.valor || 0, os: g.os || [], fila: g.fila || [], avisos: g.avisos || [] };
+    return { meses: g.meses || {}, recebe: g.recebe, dif: g.dif || 0, de: g.de || '', valores: g.valores || [], os: g.os || [], fila: g.fila || [], avisos: g.avisos || [] };
   }
-  function mudar(f) { var g = ler(); f(g); try { localStorage.setItem(chave(), JSON.stringify(g)); return true; } catch (e) { return false; } }
-  function aqui() { try { return new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' }); } catch (e) { return new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10); } }
-  function hoje() { return soma(aqui(), ler().dif); }                       // relógio do celular errado: vale a diferença vista na última leitura
+  function mudar(f) {
+    var g = ler(); f(g);
+    S.cheio = false;
+    try { localStorage.setItem(chave(), JSON.stringify(g)); return true; } catch (e) {}
+    g.meses = {}; g.os = [];                                                 // celular cheio: a fila e os avisos valem mais que as listas
+    try { localStorage.setItem(chave(), JSON.stringify(g)); return true; } catch (e) { S.cheio = true; return false; }
+  }
+  // o dia em Brasília; relógio do celular errado: vale a diferença (ms) para o banco vista na última leitura
+  function hoje() { var d = new Date(Date.now() + ler().dif); try { return d.toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' }); } catch (e) { return new Date(d.getTime() - 3 * 3600e3).toISOString().slice(0, 10); } }
+  function valorEm(g, dia) { var v = g.valores.filter(function (x) { return x.desde <= dia; })[0]; return v ? Number(v.valor) || 0 : 0; }      // vêm do mais novo para o mais antigo
 
   // o mês como a pessoa deve ver: a última leitura + o que ainda está na fila
   function vista(mes) {
     var g = ler(), m = g.meses[mes], ds = ((m && m.dias) || []).slice();
     g.fila.forEach(function (q) {
       if (q.t === 'marcar' && q.dia.slice(0, 7) === mes && !ds.some(function (d) { return d.dia === q.dia && !d.anulada; }))
-        ds.push({ dia: q.dia, valor: g.valor, origem: 'celular', uid: q.uid, os: q.os || null, anulada: null, espera: true });
+        ds.push({ dia: q.dia, valor: valorEm(g, q.dia), origem: 'celular', uid: q.uid, os: q.os || null, anulada: null, espera: true });
       if (q.t === 'desfazer') ds = ds.filter(function (d) { return d.uid !== q.uid; });
       if (q.t === 'os') ds = ds.map(function (d) { return d.uid === q.uid && !d.anulada ? Object.assign({}, d, { os: q.os || null, espera: true }) : d; });
     });
@@ -207,19 +217,21 @@ body{margin:0;background:var(--bg-app);color:var(--text-primary);font:15px/1.45 
   function guardarMes(d) {
     mudar(function (g) {
       g.recebe = d.recebe === true;
-      if (!g.recebe) { g.meses = {}; return; }
-      g.dif = Math.round((utc(d.hoje) - utc(aqui())) / 864e5); g.de = d.de || ''; g.valor = Number(d.valor_hoje) || 0; g.os = d.os || [];
+      if (!d.dias) { g.meses = {}; return; }                                  // sem a marca e sem nada a receber
+      var dif = Date.parse(d.agora) - Date.now(); g.dif = Math.abs(dif) > 60000 ? dif : 0;
+      g.de = d.de || ''; g.valores = d.valores || []; g.os = d.os || [];
       g.meses[d.mes] = { dias: d.dias || [], fechado: !!d.fechado };
       Object.keys(g.meses).sort().slice(0, -3).forEach(function (k) { delete g.meses[k]; });
     });
   }
   async function buscar(mes) {
-    var eu = MINHA.eu(), feitos = S.feitos;
+    if (outra()) return;
+    var feitos = S.feitos;
     try {
       var d = await rpc('rh_diaria_minhas', mes ? { mes: mes } : {});
-      if (eu !== MINHA.eu()) return;
+      if (outra()) return;
       if (feitos !== S.feitos) return buscar(mes);                         // um envio terminou no meio: esta resposta já nasceu velha
-      S.erro = ''; guardarMes(d); if (!S.enviando && S.parado !== 'login') S.parado = '';
+      S.erro = ''; guardarMes(d); acertarDia(); if (!S.enviando && S.parado !== 'login') S.parado = '';
     } catch (e) { S.erro = e.tipo === 'recusou' ? '' : e.message; if (e.tipo === 'login') S.parado = 'login'; S.semFuncao = e.tipo === 'espera'; }
     pintar();
   }
@@ -227,19 +239,18 @@ body{margin:0;background:var(--bg-app);color:var(--text-primary);font:15px/1.45 
   // ── a fila: um envio de cada vez, na ordem dos toques ───────────────────────────────────────────────────────────────────
   var FN = { marcar: 'rh_diaria_marcar', desfazer: 'rh_diaria_desfazer', os: 'rh_diaria_trocar_os' };
   async function enviar() {
-    if (S.enviando) return; S.enviando = true;
-    var eu = MINHA.eu(), mandou = {};
+    if (S.enviando || outra()) return; S.enviando = true;
+    var mandou = {};
     try {
-      while (eu && eu === MINHA.eu()) {
+      while (!outra()) {
         var q = ler().fila[0]; if (!q) { S.parado = ''; break; }
         mudar(function (g) { if (g.fila[0] && g.fila[0].n === q.n) g.fila[0].tentou = 1; });
         var r = null, ruim = '';
         try {
           r = await rpc(FN[q.t], q.t === 'marcar' ? { dia: q.dia, uid: q.uid, id_os: q.os ? q.os.id : '' } : q.t === 'desfazer' ? { uid: q.uid } : { uid: q.uid, envio: q.n, id_os: q.os ? q.os.id : '' });
         } catch (e) { if (e.tipo !== 'recusou') { S.parado = e.tipo; break; } ruim = e.message; }
-        if (eu !== MINHA.eu()) break;
-        S.feitos++; mandou[q.dia.slice(0, 7)] = 1;
-        mudar(function (g) {
+        S.feitos++; mandou[q.dia.slice(0, 7)] = 1;                             // a resposta é da fila de quem abriu a página (S.eu), mesmo que outra pessoa tenha entrado agora
+        var gravou = mudar(function (g) {
           g.fila = g.fila.filter(function (x) { return x.n !== q.n && !(ruim && q.t === 'marcar' && x.uid === q.uid); });
           if (ruim) g.avisos.push({ n: q.n, txt: (q.t === 'marcar' ? 'A diária de ' + ddmm(q.dia) + ' não entrou: ' : q.t === 'desfazer' ? 'A diária de ' + ddmm(q.dia) + ' não foi desfeita: ' : 'A OS de ' + ddmm(q.dia) + ' não mudou: ') + ruim });
           else {
@@ -248,6 +259,7 @@ body{margin:0;background:var(--bg-app);color:var(--text-primary);font:15px/1.45 
             if (m) { m.dias = m.dias.filter(function (d) { return d.uid !== q.uid && !(r.diaria && d.id === r.diaria.id); }); if (r.diaria && !(r.diaria.anulada && r.diaria.anulada.tipo === 'desfeita') && q.t !== 'desfazer') m.dias.push(r.diaria); }
           }
         });
+        if (!gravou) { S.parado = 'espera'; break; }      // sem isto, o mesmo envio se repetiria sem fim
         pintar();
       }
     } finally { S.enviando = false; }
@@ -255,6 +267,7 @@ body{margin:0;background:var(--bg-app);color:var(--text-primary);font:15px/1.45 
     Object.keys(mandou).forEach(function (m) { buscar(m); });
   }
   function por(q) {
+    if (outra()) return;
     q.n = uid(); if (q.t === 'marcar') q.uid = q.n;
     if (!mudar(function (g) {
       if (q.t === 'desfazer') {
@@ -267,7 +280,7 @@ body{margin:0;background:var(--bg-app);color:var(--text-primary);font:15px/1.45 
         if (j >= 0) { g.fila[j].os = q.os; return; }                                 // ainda não saiu: só troca a OS que vai junto
       }
       g.fila.push(q);
-    })) { S.erro = 'Este celular está sem espaço para guardar: a marca NÃO foi feita.'; pintar(); return; }
+    })) { pintar(); return; }
     S.erro = ''; pintar(); enviar();
   }
 
@@ -276,29 +289,32 @@ body{margin:0;background:var(--bg-app);color:var(--text-primary);font:15px/1.45 
   function cartao() {
     var el = document.querySelector('[data-parte="Diárias"]'); if (!el) return;
     var g = ler(), pend = g.fila.length;
-    if (g.recebe === false && !pend && !g.avisos.length) { el.hidden = true; return; }         // só quem tem a marca na ficha
+ if (g.recebe === false && !pend && !g.avisos.length && !Object.keys(g.meses).length) { el.hidden = true; return; }         // só quem tem a marca (ou ainda tem a receber)
     el.hidden = false; if (g.recebe === undefined) return;                                      // nunca leu: fica como está
-    var h = hoje(), v = vista(h.slice(0, 7)), tem = v.dias.some(function (d) { return d.dia === h && !d.anulada; });
+    var h = hoje(), v = vista(h.slice(0, 7)); S.doCartao = S.visto = h;
+    var tem = v.dias.some(function (d) { return d.dia === h && !d.anulada; });
     el.classList.add('viva'); el.setAttribute('role', 'button'); el.tabIndex = 0;
-    el.querySelector('small').textContent = g.avisos.length ? 'há um aviso para você' : v.n + ' em ' + MES[+h.slice(5, 7) - 1] + ' · hoje ' + (tem ? 'marcada' : 'não marcada') + (pend ? ' · ' + pend + ' para enviar' : '');
+    el.querySelector('small').textContent = g.avisos.length ? 'há um aviso para você' : v.n + ' em ' + MES[+h.slice(5, 7) - 1] + '' + (g.recebe ? ' · hoje ' + (tem ? 'marcada' : 'não marcada') : '') + (pend ? ' · ' + pend + ' para enviar' : '');
   }
   function sugerida(dia) { return ler().os.filter(function (o) { return o.dia === dia; })[0] || null; }
   function osDoDia(d) { if (d) return d.os || null; return S.dia in S.escolha ? S.escolha[S.dia] : sugerida(S.dia); }
   function tela() {
     var g = ler(), h = hoje(), dia = S.dia || (S.dia = h), mes = dia.slice(0, 7), v = vista(mes), c = MINHA.corpo, x = '';
-    var rol = window.scrollY;
+    var rol = window.scrollY; S.visto = h;
     document.querySelector('.top h1').textContent = 'Diárias';
     g.avisos.forEach(function (a) { x += '<div class="dia-av" role="alert">' + esc(a.txt) + '<br><button type="button" data-dg="ciente" data-dn="' + esc(a.n) + '">Entendi</button></div>'; });
+    if (S.cheio) x += '<div class="dia-av" role="alert">Este celular está sem espaço para guardar o que você marca. Libere espaço e tente de novo.</div>';
     if (S.parado === 'login') x += '<div class="dia-av" role="alert">A sua sessão venceu.' + (g.fila.length ? ' O que você marcou está guardado neste celular e sobe quando você entrar.' : '') + '<br><a href="index.html">Entrar pelo Hub</a></div>';
     else if (S.erro) x += '<div class="dia-av" role="alert">' + esc(S.erro) + (g.fila.length ? ' O que você marcou está guardado neste celular.' : '') + '<br><button type="button" data-dg="denovo">Tentar de novo</button></div>';
-    if (g.recebe === false) { c.innerHTML = x + '<div class="aviso"><b>Diárias</b>A sua ficha não tem a marca "recebe diária". Fale com o RH.</div>'; return; }
+    if (g.recebe === false && !Object.keys(g.meses).length) { c.innerHTML = x + '<div class="aviso"><b>Diárias</b>A sua ficha não tem a marca "recebe diária". Fale com o RH.</div>'; return; }
     var vivo = v.dias.filter(function (d) { return d.dia === dia && !d.anulada; })[0], morta = v.dias.filter(function (d) { return d.dia === dia && d.anulada; })[0];
     x += '<div class="dia-nav"><button type="button" data-dg="dia" data-dn="-1" aria-label="Dia anterior"' + (g.de && dia <= g.de ? ' disabled' : '') + '>‹</button><div><b>' + (dia === h ? 'Hoje' : dia === soma(h, -1) ? 'Ontem' : semana(dia).replace(/^./, function (l) { return l.toUpperCase(); })) + '</b><small>' + semana(dia) + ', ' + ddmm(dia) + '</small></div>' +
       '<button type="button" data-dg="dia" data-dn="1" aria-label="Dia seguinte"' + (dia >= h ? ' disabled' : '') + '>›</button></div>';
     x += '<div class="sec">';
     if (!v.lida && !vivo && !g.de) x += '<div class="esq" style="width:60%"></div><div class="esq"></div>';
-    else if (vivo && (vivo.origem === 'escritorio' || v.fechado)) x += '<div class="dia-ok">✓ Diária marcada</div><p class="dia-nota">' + esc(osTxt(vivo.os)) + ' · ' + (v.fechado ? 'mês fechado pelo escritório' : 'lançada pelo escritório') + '. Para mudar, fale com o RH.</p>';
+    else if (vivo && (vivo.origem === 'escritorio' || vivo.os_escritorio || v.fechado || g.recebe === false)) x += '<div class="dia-ok">✓ Diária marcada</div><p class="dia-nota">' + esc(osTxt(vivo.os)) + (v.fechado ? ' · mês fechado pelo escritório' : vivo.origem === 'escritorio' ? ' · lançada pelo escritório' : vivo.os_escritorio ? ' · OS conferida pelo escritório' : '') + '. Para mudar, fale com o RH.</p>';
     else if (v.fechado) x += '<div class="dia-nota">As diárias deste mês já foram fechadas pelo escritório. Se faltou um dia, fale com o RH.</div>';
+    else if (g.recebe === false) x += '<div class="dia-nota">A sua ficha não tem mais a marca "recebe diária". Para marcar um dia, fale com o RH.</div>';
     else if (!vivo && morta) x += '<div class="dia-nota">O escritório anulou a diária deste dia: ' + esc(morta.anulada.motivo) + '. Para mudar, fale com o RH.</div>';
     else {
       var os = osDoDia(vivo), sug = sugerida(dia);
@@ -308,25 +324,32 @@ body{margin:0;background:var(--bg-app);color:var(--text-primary);font:15px/1.45 
       if (S.trocando) x += '<div class="dia-lista">' + g.os.map(function (o, i) { return '<button type="button" data-dg="os" data-dn="' + i + '">' + esc(osTxt(o)) + (o.cliente ? ' · ' + esc(o.cliente) : '') + (o.dia ? ' <small>(' + ddmm(o.dia) + ')</small>' : '') + '</button>'; }).join('') + '<button type="button" data-dg="os" data-dn="-1">Deixar sem OS</button></div>';
       x += vivo ? '<div class="dia-ok" role="status">✓ Diária marcada</div><button type="button" class="dia-b leve" data-dg="desfazer">Desfazer</button>' : '<button type="button" class="dia-b" data-dg="marcar">Trabalhei fora neste dia</button>';
     }
-    x += '</div><div class="sec"><h2>' + MES[+mes.slice(5, 7) - 1].toUpperCase() + '</h2><div class="dia-tot"><span>' + v.n + (v.n === 1 ? ' dia fora' : ' dias fora') + '</span><b>' + reais(v.total) + '</b></div>';
+    x += '</div><div class="sec"><h2>' + MES[+mes.slice(5, 7) - 1].toUpperCase() + '</h2><div class="dia-tot">' + (v.lida || v.n ? '<span>' + v.n + (v.n === 1 ? ' dia fora' : ' dias fora') + '</span><b>' + reais(v.total) + '</b>' : '<span>—</span>') + '</div>';
     if (!v.lida) x += '<div class="dia-nota">' + (S.erro || S.parado ? 'Sem a lista deste mês por enquanto.' : 'Carregando…') + '</div>';
     x += v.dias.map(function (d) {
       var t = esc(osTxt(d.os));
-      return '<div class="lin dia-lin"><span>' + semana(d.dia).slice(0, 3) + ', ' + ddmm(d.dia) + '</span><b>' + (d.anulada ? '<s>' + t + '</s><small>anulada: ' + esc(d.anulada.motivo) + '</small>' : t + (d.espera ? '<small>' + (S.enviando ? 'enviando…' : 'guardada no celular, sobe quando houver sinal') + '</small>' : d.origem === 'escritorio' ? '<small>lançada pelo escritório</small>' : '')) + '</b></div>';
+      return '<div class="lin dia-lin"><span>' + semana(d.dia).slice(0, 3) + ', ' + ddmm(d.dia) + '</span><b>' + (d.anulada ? '<s>' + t + '</s><small>anulada: ' + esc(d.anulada.motivo) + '</small>' : t + (d.espera ? '<small>' + (S.enviando ? 'enviando…' : 'guardada no celular: sobe com sinal, ao abrir o Hub') + '</small>' : d.origem === 'escritorio' ? '<small>lançada pelo escritório</small>' : '')) + '</b></div>';
     }).join('') + '</div>';
     c.innerHTML = x; window.scrollTo(0, rol);
   }
   function abrir(semEmpurrar) {
-    S.aberta = true; S.dia = hoje(); S.trocando = false; S.escolha = {};
+    S.aberta = true; S.dia = hoje(); S.navegou = false; S.trocando = false; S.escolha = {};
     if (!semEmpurrar) { try { history.pushState({ parte: 'diarias' }, '', '#diarias'); S.empurrou = true; } catch (e) {} }
     tela(); window.scrollTo(0, 0); buscar(''); enviar();
   }
+  // virou o dia, ou a leitura corrigiu o relógio: quem estava no "Hoje" continua no Hoje (true = mudou)
+  function acertarDia() {
+    var h = hoje(); if (!S.aberta || S.visto === h) return false;
+    if (!S.navegou || S.dia > h) { S.dia = h; S.trocando = false; } S.visto = h; return true;
+  }
   function fechar() { S.aberta = false; S.empurrou = false; document.querySelector('.top h1').textContent = 'Minha área'; MINHA.inicio(); }
 
-  document.addEventListener('minha:pintou', function () {
-    if (S.aberta || (location.hash === '#diarias' && ler().recebe)) { if (S.aberta) tela(); else abrir(true); return; }
+  function pintou() {
+    if (!S.eu) S.eu = MINHA.eu(); else if (outra()) return;
+    if (S.aberta || (location.hash === '#diarias' && ler().recebe !== undefined)) { if (S.aberta) tela(); else abrir(true); return; }
     cartao(); buscar(''); enviar();
-  });
+  }
+  document.addEventListener('minha:pintou', pintou); if (MINHA.d) pintou();             // sem sinal a página pode ter pintado antes de este bloco carregar
   window.addEventListener('popstate', function () { if (S.aberta && location.hash !== '#diarias') fechar(); });
   document.querySelector('.top .volta').addEventListener('click', function (ev) {
     if (!S.aberta) return; ev.preventDefault();
@@ -337,10 +360,12 @@ body{margin:0;background:var(--bg-app);color:var(--text-primary);font:15px/1.45 
   MINHA.corpo.addEventListener('click', function (ev) {
     if (!S.aberta) { if (ehCartao(ev)) abrir(); return; }
     var b = ev.target.closest('[data-dg]'); if (!b || b.disabled) return;
+    if (outra()) return;
+    if (acertarDia()) { tela(); buscar(''); return; }                            // a tela era de ontem: mostra o dia certo antes de aceitar o toque
     var a = b.getAttribute('data-dg'), n = b.getAttribute('data-dn'), g = ler();
     var vivo = vista(S.dia.slice(0, 7)).dias.filter(function (d) { return d.dia === S.dia && !d.anulada; })[0];
     if (a === 'dia') {
-      var antes = S.dia.slice(0, 7); S.dia = soma(S.dia, +n); if (S.dia > hoje()) S.dia = hoje(); S.trocando = false; tela();
+      var antes = S.dia.slice(0, 7); S.dia = soma(S.dia, +n); if (S.dia > hoje()) S.dia = hoje(); S.navegou = S.dia !== hoje(); S.trocando = false; tela();
       if (S.dia.slice(0, 7) !== antes) buscar(S.dia.slice(0, 7));
     }
     else if (a === 'trocar') { S.trocando = !S.trocando; tela(); }
@@ -354,11 +379,13 @@ body{margin:0;background:var(--bg-app);color:var(--text-primary);font:15px/1.45 
     else if (a === 'ciente') { mudar(function (x) { x.avisos = x.avisos.filter(function (y) { return y.n !== n; }); }); tela(); }
     else if (a === 'denovo') { S.erro = ''; S.parado = ''; tela(); buscar(S.dia.slice(0, 7)); enviar(); }
   });
-  // o sinal voltou, a pessoa voltou para a página, ou de 30 em 30 s enquanto houver o que enviar
-  function tentar() { if (MINHA.d && MINHA.eu() && ler().fila.length && navigator.onLine !== false) enviar(); }
+  // o sinal voltou, a pessoa voltou para a página, ou de 30 em 30 s enquanto houver o que enviar (com a página fechada, quem envia é o Hub)
+  function tentar() { if (S.eu && !outra() && ler().fila.length && navigator.onLine !== false) enviar(); }
+  function voltou() { if (!S.eu || outra()) return; acertarDia(); pintar(); buscar(S.aberta ? S.dia.slice(0, 7) : ''); tentar(); }
   window.addEventListener('online', tentar);
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) { tentar(); if (S.aberta) tela(); } });
-  setInterval(tentar, 30000);
+  window.addEventListener('storage', function (ev) { if (S.eu && ev.key === 'proper_session') outra(); else if (S.eu && ev.key === chave()) pintar(); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) voltou(); });
+  setInterval(function () { tentar(); if (S.eu && S.visto !== undefined && !document.hidden) { if (S.aberta ? acertarDia() : S.doCartao !== hoje()) voltou(); } }, 30000);
 })();
 </script>
 <!-- ████ FIM MINHA ÁREA · DIÁRIAS ████ -->

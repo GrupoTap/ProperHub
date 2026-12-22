@@ -230,6 +230,11 @@ ZERO GAS, ZERO SQL. Par: sw.js properhub-v26 para properhub-v27. Bancada: _teste
   Bloco: "████ INICIO HUB v30 ████" no fim do arquivo. Bancada: _testes/T_HUB_V30.mjs
 -->
 <!--
+  ProperHub vNOVO818 — 🧾 O QUE FOI MARCADO SEM SINAL SOBE TAMBÉM PELO HUB (22/12/2026, ProperCare-backlog#818): com sinal e login válido, se a
+  Minha área guardou algo no celular (fila das Diárias), o Hub abre a minha.html escondida, ela envia e sai. A minha.html ganhou a parte
+  Diárias e entrou no APP_SHELL do sw. SQL RH_DIARIAS ANTES. Bloco "████ INICIO HUB vNOVO818 ████" no fim do arquivo. Zero GAS.
+-->
+<!--
   ProperHub v35 — 🧑‍💼 O CARTÃO "MINHA ÁREA" (17/12/2026, ProperCare-backlog#663, Minha área e ponto 1/6): no topo do menu, só para
   quem tem ficha ativa no RH (rpc rh_minha_ficha com o crachá do PIN; pinta com a última resposta do mesmo usuário e confirma em 2º plano).
   Abre a página nova minha.html (MINHA_V1). Bloco "████ INICIO HUB v35 ████" no fim do arquivo. SQL RH_BASE ANTES. Zero GAS.
@@ -2938,5 +2943,39 @@ async function _v30TestarEdge() {
 })();
 </script>
 <!-- ████ FIM HUB v35 ████ -->
+
+<!-- ████ INICIO HUB vNOVO818 · O QUE FOI MARCADO SEM SINAL NA MINHA ÁREA SOBE TAMBÉM PELO HUB (ProperCare-backlog#818) ████ -->
+<script>
+/* A Minha área guarda no celular o que a pessoa marca sem sinal (minha_<parte>_v1:<id> → { fila: […] }). Quem só volta ao Hub não a abre:
+   aqui, com sinal, login válido e fila da pessoa logada, a minha.html abre escondida, envia e sai. Nada é enviado por este bloco. */
+(function () {
+  'use strict';
+  var quadro = null, ultima = 0;
+  function sessao() { try { return JSON.parse(localStorage.getItem('proper_session') || 'null') || {}; } catch (e) { return {}; } }
+  function pendente() {
+    var s = sessao(), eu = String(s.id_tecnico || (s.tecnico && s.tecnico.id) || '');
+    if (!eu || !s.supa_token || !s.token_at || Date.now() - new Date(s.token_at).getTime() >= 8 * 3600e3) return false;
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i) || '', p = k.indexOf('_v1:');
+        if (k.indexOf('minha_') !== 0 || p < 0 || k.slice(p + 4) !== eu) continue;
+        var g = null; try { g = JSON.parse(localStorage.getItem(k)); } catch (e) {}
+        if (g && g.fila && g.fila.length) return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+  function tirar() { if (quadro) { quadro.remove(); quadro = null; } }
+  function ver() {
+    if (quadro) { if (!pendente() || Date.now() - ultima > 60000) tirar(); return; }
+    if (document.hidden || navigator.onLine === false || Date.now() - ultima < 20000 || !pendente()) return;
+    ultima = Date.now(); quadro = document.createElement('iframe'); quadro.id = 'hubMinhaEnvia'; quadro.hidden = true; quadro.tabIndex = -1;
+    quadro.setAttribute('aria-hidden', 'true'); quadro.title = 'Envio da Minha área'; quadro.src = 'minha.html'; document.body.appendChild(quadro);
+  }
+  setTimeout(ver, 3000); setInterval(ver, 10000); window.addEventListener('online', function () { ultima = 0; ver(); });
+  document.addEventListener('visibilitychange', ver);
+})();
+</script>
+<!-- ████ FIM HUB vNOVO818 ████ -->
 </body>
 </html>
