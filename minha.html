@@ -1165,5 +1165,497 @@ try{
 })();
 </script>
 
+<!-- ████ INICIO HUB VNOVO664 · ⏱ O PONTO NO CELULAR (ProperCare-backlog#664, Minha área e ponto 2/6) ████ -->
+<style>
+.pt-k{background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin-bottom:14px}
+.pt-l{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.pt-s{color:var(--text-secondary);font-size:13px}.pt-c{text-align:center}
+.pt-rel{font-size:34px;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
+.pt-h{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:12px 0}
+.pt-h i{font-style:normal;font-size:14px;white-space:nowrap;text-align:center;font-weight:700;background:#1E3A5F;color:#BFDBFE;border-radius:6px;padding:5px 2px;font-variant-numeric:tabular-nums}
+.pt-h i.v{background:none;border:1px dashed #6B7280;color:#9CA3AF;padding:4px 1px}.pt-h i.g{background:#374151;color:#FBBF24}
+.pt-b{display:block;width:100%;border:1px solid #4B5563;border-radius:12px;background:none;color:var(--text-primary);font:600 15px/1.3 inherit;font-family:inherit;padding:12px;margin-top:10px;min-height:48px;cursor:pointer;text-align:center;text-decoration:none}
+.pt-b.p{background:#EE7625;border-color:#EE7625;color:#fff;font-weight:700;font-size:18px;padding:15px}
+.pt-b[disabled]{opacity:.6}
+.pt-at{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.pt-at .pt-b{margin:0;font-size:13.5px}
+.pt-at .z{border:1px dashed #4B5563;border-radius:12px;color:var(--text-secondary);font-size:13.5px;padding:10px 6px;text-align:center}.pt-at .z small{display:block;font-size:11px}
+.pt-av{border-radius:10px;padding:10px 12px;margin:10px 0;font-size:14px;background:#422006;border:1px solid #92400E;color:#FDE68A}
+.pt-av.r{background:#450A0A;border-color:#991B1B;color:#FECACA}
+.pt-bar{height:10px;border-radius:5px;background:#374151;overflow:hidden;margin-top:12px}.pt-bar i{display:block;height:10px;background:#EE7625}
+.pt-ok{width:64px;height:64px;border-radius:50%;background:#16A34A;display:flex;align-items:center;justify-content:center;font-size:34px;margin:8px auto 10px}
+.pt-ok.g{background:#D97706}.pt-ok.r{background:#DC2626}
+.pt-foto{display:block;width:100%;height:190px;object-fit:cover;border-radius:12px;margin-bottom:12px;background:#374151}
+.pt-in,.pt-k select,.pt-k textarea{width:100%;background:#111827;color:var(--text-primary);border:1px solid #4B5563;border-radius:10px;padding:10px;font:16px inherit;font-family:inherit;min-height:44px;margin-top:8px}
+.pt-in.pin{-webkit-text-security:disc;text-align:center;letter-spacing:8px;font-size:22px}
+.pt-cam{position:fixed;inset:0;z-index:9000;background:#000;display:flex;flex-direction:column}
+.pt-cam video{flex:1;min-height:0;width:100%;object-fit:cover;transform:scaleX(-1)}
+.pt-cam div{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px 16px calc(16px + env(safe-area-inset-bottom));background:#111827}.pt-cam .pt-b{margin:0}
+.pt-pdf{background:#fff;color:#111827;border-radius:8px;padding:16px;font-size:13px}
+.pt-pdf p{display:flex;justify-content:space-between;gap:12px;margin:0;padding:6px 0;border-top:1px solid #E5E7EB}.pt-pdf p span{color:#6B7280}.pt-pdf p b{text-align:right;overflow-wrap:anywhere}
+.pt-lin{display:flex;justify-content:space-between;gap:10px;width:100%;background:none;border:0;border-top:1px solid #2B3544;color:var(--text-primary);font:14px inherit;font-family:inherit;padding:12px 0;min-height:44px;text-align:left;cursor:pointer}
+.sec.pt-fecha>*:not(h2){display:none}.sec.pt-dobra h2{display:flex;justify-content:space-between;align-items:center;margin:0;min-height:28px;cursor:pointer}
+.sec.pt-dobra:not(.pt-fecha) h2{margin-bottom:8px}
+</style>
+<script>
+/* ⏱ O PONTO (ProperCare-backlog#664). Bloco próprio: ouve 'minha:pintou' e põe o cartão do ponto. SQL RH_PONTO ANTES. Zero GAS.
+   · A hora que vale é a do TOQUE em "Registrar ponto". Com sinal o servidor a calcula (agora − segundos desde o toque); sem sinal, ou passados
+     10 min do toque, vai a hora do celular corrigida pela diferença já medida, marcada como sem internet.
+   · A batida entra PRIMEIRO na fila do aparelho (IndexedDB, com a foto) e só sai quando o servidor responde. Reenviar não duplica (uid).
+   · Crachá vencido (8 h) não impede: o PIN da confirmação é um login novo e renova a sessão; sem sinal, a batida fica guardada.
+   · Digital = WebAuthn do aparelho; a assinatura vai junto e o servidor confere depois. A biometria nunca sai do celular.
+   Chave de volta: localStorage ponto_off = 1 (a fila que já existe continua subindo). */
+(function () {
+  'use strict';
+  var M = window.MINHA; if (!M || window.PONTO) return;
+  var EDGE_LOGIN = M.url + '/functions/v1/login', EDGE_PONTO = M.url + '/functions/v1/ponto';
+  var TIPOS = [['entrada', 'Entrada'], ['saida_almoco', 'Saída para o almoço'], ['volta_almoco', 'Volta do almoço'], ['saida', 'Saída'], ['chegada_hotel', 'Chegada ao hotel'], ['saida_hotel', 'Saída do hotel']];
+  var HOTEL = { chegada_hotel: 1, saida_hotel: 1 };
+  var P = null, tela = '', enviando = null, minhas = [], relogio = null, avisoT = null, semBanco = false, memoria = [];
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function rot(t) { for (var i = 0; i < TIPOS.length; i++) if (TIPOS[i][0] === t) return TIPOS[i][1]; return t; }
+  function ls(k, v) { try { if (v === undefined) return JSON.parse(localStorage.getItem(k) || 'null'); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} return null; }
+  function meu(k) { var g = ls(k); return g && g.de && g.de === M.eu() ? g.v : null; }           // guardado neste aparelho, só da mesma pessoa
+  function guardaMeu(k, v) { ls(k, v === null ? null : { de: M.eu(), v: v }); }
+  function dif() { return Number(ls('ponto_dif_ms')) || 0; }                                       // servidor − celular
+  function agora() { return new Date(Date.now() + dif()); }
+  function z2(n) { return String(n).padStart(2, '0'); }
+  // tudo na hora de Brasília, mesmo com o celular em outro fuso
+  function partes(d) { var o = {}; new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d).forEach(function (p) { o[p.type] = p.value; }); return o; }
+  function hm(d) { var p = partes(d); return p.hour + ':' + p.minute; }
+  function dia(d) { var p = partes(d); return p.year + '-' + p.month + '-' + p.day; }
+  function minuto(d) { return Math.floor(new Date(d).getTime() / 6e4); }
+  function br(iso) { return String(iso).slice(8, 10) + '/' + String(iso).slice(5, 7); }
+  function txt(m) { m = Math.max(0, Math.round(m)); return Math.floor(m / 60) + 'h' + z2(m % 60); }
+  function falta(m) { return m < 60 ? m + ' min' : txt(m); }
+  function semana(iso) { return ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'][new Date(iso + 'T12:00:00Z').getUTCDay()]; }
+  function naHora(hhmm) { return new Date(dia(agora()) + 'T' + hhmm + ':00-03:00').getTime(); }
+  function el(id) { return document.getElementById(id); }
+  function novoUid() { var a = new Uint8Array(16); crypto.getRandomValues(a); return 'pt' + Array.from(a).map(function (b) { return b.toString(16).padStart(2, '0'); }).join(''); }
+  function b64(buf) { var s = ''; new Uint8Array(buf).forEach(function (b) { s += String.fromCharCode(b); }); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+  function de64(t) { t = String(t).replace(/-/g, '+').replace(/_/g, '/'); while (t.length % 4) t += '='; return Uint8Array.from(atob(t), function (c) { return c.charCodeAt(0); }); }
+  function claims() { try { var s = M.sessao(); return JSON.parse(new TextDecoder().decode(de64(s.supa_token.split('.')[1]))); } catch (e) { return {}; } }
+  function pinHa() { var c = claims(); return c.pc_pin === '1' && c.pc_login ? Date.now() + dif() - Number(c.pc_login) * 1000 : Infinity; }   // ms desde o PIN digitado
+  function semRede() { return navigator.onLine === false; }
+
+  // ── a rede ──
+  function comPrazo(url, op, ms) {
+    var ctl = null, t = null; try { ctl = new AbortController(); op.signal = ctl.signal; t = setTimeout(function () { ctl.abort(); }, ms || 20000); } catch (e) {}
+    return fetch(url, op).finally(function () { if (t) clearTimeout(t); });
+  }
+  function Erro(tipo, msg) { var e = new Error(msg || tipo); e.tipo = tipo; return e; }                 // tipo: rede · pin · recusa
+  async function rpc(nome, p) {
+    var s = M.sessao(); if (!M.crachaOk(s)) throw Erro('pin', 'A sua sessão venceu.');
+    var r, j = null, t0 = Date.now();
+    try { r = await comPrazo(M.url + '/rest/v1/rpc/' + nome, { method: 'POST', headers: { apikey: M.anon, Authorization: 'Bearer ' + s.supa_token, 'Content-Type': 'application/json' }, body: JSON.stringify({ p: p || {} }) }); }
+    catch (e) { throw Erro('rede', 'Sem conexão.'); }
+    try { j = await r.json(); } catch (e) {}
+    if (r.ok && j) { if (j.servidor) ls('ponto_dif_ms', Math.round(new Date(j.servidor).getTime() - (t0 + Date.now()) / 2)); return j; }
+    if (r.status === 401 || (r.status === 403 && (!j || /entre de novo|permission denied/i.test(j.message || '')))) throw Erro('pin', 'O servidor pediu o PIN de novo.');
+    if (r.status >= 500 || r.status === 408 || r.status === 429 || !j) throw Erro('rede', 'O servidor não respondeu (' + r.status + ').');
+    if (r.status === 404) throw Erro('rede', 'O ponto ainda não está ligado no servidor.');
+    throw Erro('recusa', String(j.message || ('Erro ' + r.status)));
+  }
+
+  // ── a fila deste aparelho (IndexedDB). Sem IndexedDB: memória desta página, e a tela diz ──
+  function banco() {
+    return new Promise(function (ok, no) {
+      var q; try { q = indexedDB.open('ponto', 1); } catch (e) { return no(e); }
+      q.onupgradeneeded = function () { q.result.createObjectStore('fila', { keyPath: 'uid' }); };
+      q.onsuccess = function () { ok(q.result); }; q.onerror = function () { no(q.error); }; q.onblocked = function () { no(new Error('fila presa')); };
+    });
+  }
+  async function filaOp(modo, fn) {
+    var d = await banco();
+    try { return await new Promise(function (ok, no) { var t = d.transaction('fila', modo), r = fn(t.objectStore('fila')); t.oncomplete = function () { ok(r && r.result); }; t.onerror = t.onabort = function () { no(t.error || new Error('fila')); }; }); }
+    finally { d.close(); }
+  }
+  async function guardar(x) {
+    try { await filaOp('readwrite', function (s) { return s.put(x); }); memoria = memoria.filter(function (y) { return y.uid !== x.uid; }); return true; }
+    catch (e) { semBanco = true; memoria = memoria.filter(function (y) { return y.uid !== x.uid; }).concat([x]); return false; }
+  }
+  async function tirar(uid) { memoria = memoria.filter(function (y) { return y.uid !== uid; }); try { await filaOp('readwrite', function (s) { return s.delete(uid); }); } catch (e) {} }
+  async function lerFila() {
+    var L = []; try { L = (await filaOp('readonly', function (s) { return s.getAll(); })) || []; } catch (e) { semBanco = true; }
+    minhas = L.concat(memoria).filter(function (x) { return x.quem === M.eu(); }).sort(function (a, b) { return a.toque - b.toque; });
+    ls('ponto_fila', { de: M.eu(), v: minhas.length });
+    return minhas;
+  }
+
+  // ── o envio: a foto e depois a batida ──
+  async function mandar(x) {
+    var s = M.sessao(); if (!M.crachaOk(s)) throw Erro('pin', 'A sua sessão venceu.');
+    if (!x.subiu) {
+      var r; try { r = await comPrazo(M.url + '/storage/v1/object/ponto-midia/' + x.caminho, { method: 'POST', headers: { apikey: M.anon, Authorization: 'Bearer ' + s.supa_token, 'Content-Type': 'image/jpeg', 'x-upsert': 'false' }, body: new Blob([x.foto], { type: 'image/jpeg' }) }, 40000); }
+      catch (e) { throw Erro('rede', 'Sem conexão.'); }
+      if (!r.ok) {
+        var c = await r.text().catch(function () { return ''; });
+        if (!(r.status === 409 || /duplicate|already exists/i.test(c))) {                              // já subiu numa tentativa anterior: segue
+          if (r.status === 401 || /exp|jwt/i.test(c)) throw Erro('pin', 'A sua sessão venceu.');
+          if (r.status === 403 || /row-level|unauthorized/i.test(c)) throw Erro('recusa', 'O servidor não aceitou a foto. A sua ficha está ativa no RH?');
+          throw Erro('rede', 'A foto não subiu (' + r.status + ').');
+        }
+      }
+      x.subiu = true; await guardar(x);
+    }
+    var seg = Math.max(0, Math.round((Date.now() - x.toque) / 1000)), off = x.offline || seg > 590;
+    if (off && !x.offline) { x.offline = true; await guardar(x); }
+    var j = await rpc('rh_ponto_bater', Object.assign({}, x.p, off ? { offline: true, dif_s: Math.round(x.dif / 1000) } : { offline: false, toque_s: seg }));
+    if (j.ok === false && j.motivo === 'foto') { x.subiu = false; await guardar(x); throw Erro('rede', 'A foto ainda não chegou ao servidor.'); }
+    if (j.ok !== true) throw Erro('recusa', j.erro || 'O servidor recusou a batida.');
+    if (j.confirmacao && j.confirmacao.situacao === 'a_conferir') conferirDigital(x.uid);
+    return j;
+  }
+  function conferirDigital(uid) {                                                                      // 2º plano: falhar não muda a batida
+    try { var s = M.sessao(); fetch(EDGE_PONTO, { method: 'POST', keepalive: true, headers: { apikey: M.anon, Authorization: 'Bearer ' + s.supa_token, 'Content-Type': 'application/json' }, body: JSON.stringify({ ref: uid }) }).catch(function () {}); } catch (e) {}
+  }
+  var feitas = {}, falhou = {}, ultima = null;
+  function enviar() {                                                                                 // um envio por vez; quem chama espera o mesmo
+    if (enviando) return enviando;
+    enviando = (async function () {
+      var L = await lerFila(), foi = 0, parou = null;
+      for (var i = 0; i < L.length; i++) {
+        var x = L[i]; if (x.parada) continue;
+        try { feitas[x.uid] = await mandar(x); await tirar(x.uid); foi++; }
+        catch (e) {
+          if (e.tipo === 'recusa') { x.parada = true; x.motivo = e.message; await guardar(x); continue; }
+          x.offline = x.offline || (e.tipo === 'rede' && semRede()); await guardar(x);
+          parou = falhou[x.uid] = e.tipo || 'rede'; break;                                              // sem rede ou sem sessão: as outras também não vão
+        }
+      }
+      await lerFila();
+      if (parou !== 'rede' && parou !== 'pin' && (foi || L.length || ls('ponto_contou'))) contar();
+      if (foi) await dia_();
+      return parou;
+    })().catch(function () { return 'rede'; }).then(function (r) { enviando = null; pintarCartao(); refeito(); return r; });
+    return enviando;
+  }
+  function refeito() { var f = tela === 'feito' && el('ptFeito'); if (f && ultima && f.dataset.uid === ultima.uid && feitas[ultima.uid] && !f.dataset.ok) telaFeito(ultima); }   // a guardada que subiu com a tela aberta vira o comprovante
+  function contar() {                                                                                 // o escritório vê a batida parada neste celular
+    var ap = ls('ponto_aparelho'); if (!ap) { ap = novoUid(); ls('ponto_aparelho', ap); }
+    var par = minhas.filter(function (x) { return x.parada; }), pen = minhas.length - par.length;
+    rpc('rh_ponto_fila', { aparelho: ap, pendentes: pen, recusadas: par.length, mais_antiga: minhas.length ? new Date(minhas[0].toque + minhas[0].dif).toISOString() : null, motivo: par.length ? par[0].motivo : null })
+      .then(function () { ls('ponto_contou', minhas.length ? 1 : null); }).catch(function () {});
+  }
+  async function dia_() { var j = await rpc('rh_ponto_meu_dia', {}); P = j; guardaMeu('ponto_dia', j); return j; }
+
+  // ── as batidas de hoje: as do servidor + as que esperam neste aparelho ──
+  function deHoje() {
+    var h = dia(agora()), L = [];
+    if (P && P.hoje === h) (P.batidas || []).forEach(function (b) { if (b.conta) L.push({ uid: b.uid, tipo: b.tipo, t: new Date(b.momento).getTime(), h: b.h }); });
+    minhas.forEach(function (x) { var t = x.toque + x.dif; if (!x.parada && dia(new Date(t)) === h && !L.some(function (b) { return b.uid === x.uid; })) L.push({ uid: x.uid, tipo: x.p.tipo, t: t, h: hm(new Date(t)), fila: true }); });
+    return L.sort(function (a, b) { return a.t - b.t; });
+  }
+  function daJornada(L) { return L.filter(function (b) { return !HOTEL[b.tipo]; }); }
+  function sugere(n) { return n < 4 ? TIPOS[n][0] : (n % 2 ? 'saida' : 'entrada'); }
+  function almoco() { return Number(P && P.jornada && P.jornada.almoco_min) || 60; }
+  function lembrete(L) {
+    if (!P || !P.jornada || P.hoje !== dia(agora()) || !P.dia_de_escala || L.some(function (b) { return b.fila; })) return '';
+    var lim = Number((P.limites || {}).lembrete_min) || 15, ag = agora().getTime(), J = P.jornada, u = L[L.length - 1];
+    if (!L.length && ag > naHora(J.entrada) + lim * 6e4) return 'Você ainda não registrou a entrada de hoje (horário ' + esc(J.entrada) + ').';
+    if (u && u.tipo === 'saida_almoco' && minuto(ag) - minuto(u.t) >= almoco() + lim) return 'Você saiu para o almoço às ' + u.h + ' e já se passaram ' + txt(minuto(ag) - minuto(u.t)) + '. Registrou a volta?';
+    if (L.length % 2 && ag > naHora(J.saida) + lim * 6e4) return 'O horário de saída era ' + esc(J.saida) + '. Já registrou a saída?';
+    return '';
+  }
+  function chips(L) { var v = Math.max(0, 4 - L.length), h = L.map(function (b) { return '<i class="' + (b.fila ? 'g' : '') + '" title="' + esc(rot(b.tipo)) + '">' + b.h + (b.fila ? ' ⏳' : '') + '</i>'; }).join(''); while (v--) h += '<i class="v">--:--</i>'; return '<div class="pt-h">' + h + '</div>'; }
+
+  // ── o cartão ──
+  function pintarCartao() {
+    var c = el('ptCartao'); if (!c || tela) return;
+    var L = daJornada(deHoje()), n = L.length, sug = sugere(n), ag = agora(), feitos = 0, i;
+    for (i = 0; i + 1 < n; i += 2) feitos += minuto(L[i + 1].t) - minuto(L[i].t);
+    if (n % 2) feitos += Math.max(0, minuto(ag) - minuto(L[n - 1].t));
+    var dica = 'Vai contar como <b>' + esc(rot(sug).toLowerCase()) + '</b>', u = L[n - 1], h = '';
+    if (sug === 'volta_almoco' && u) { var fim = minuto(u.t) + almoco(), f = fim - minuto(ag); if (f > 0) dica += '<br>O almoço completa ' + falta(almoco()) + ' às <b>' + hm(new Date(fim * 6e4)) + '</b> (faltam ' + falta(f) + ')'; }
+    var ras = meu('ponto_rascunho');
+    if (ras && Date.now() - ras.toque > 12 * 3600e3) { guardaMeu('ponto_rascunho', null); ras = null; }
+    if (ras) {
+      var velho = Date.now() - ras.toque > 590e3;
+      h += '<div class="pt-k" style="border-color:#D97706"><b>Batida não terminada</b><div class="pt-s" style="margin:6px 0 2px">Você tocou em “Registrar ponto” (' + esc(rot(ras.tipo).toLowerCase()) + ') às <b>' + hm(new Date(ras.toque + dif())) + '</b> e a foto não terminou. ' +
+        (velho ? 'Já passaram mais de 10 minutos: descarte e avise o RH para acertar esta hora.' : 'Termine agora: vale a hora do toque.') + '</div><div class="pt-at">' +
+        (velho ? '' : '<button type="button" class="pt-b" style="background:#EE7625;border-color:#EE7625" data-pt="terminar">Terminar agora</button>') + '<button type="button" class="pt-b" data-pt="descartar">Descartar</button></div></div>';
+    }
+    var par = minhas.filter(function (x) { return x.parada; }), pen = minhas.filter(function (x) { return !x.parada; }), lem = lembrete(L), hj = dia(ag);
+    h += '<div class="pt-k"><div class="pt-l"><div><div class="pt-rel" id="ptRel">' + hm(ag) + '</div><div class="pt-s">' + semana(hj) + ', ' + br(hj) + '</div></div><div class="pt-s" style="text-align:right">Hoje: <b style="color:var(--text-primary)">' + txt(feitos) + '</b>' +
+      (P && P.jornada && P.jornada.carga_min ? ' de ' + txt(P.jornada.carga_min) : '') + '</div></div>' + chips(L);
+    if (P && P.hoje === hj && !P.dia_de_escala) h += '<div class="pt-av">' + (P.feriado ? 'Hoje é feriado (' + esc(P.feriado) + ').' : 'Hoje não é dia da sua escala.') + ' Se trabalhar, bata normalmente.</div>';
+    if (lem) h += '<div class="pt-av r">' + lem + '</div>';
+    if (par.length) h += '<div class="pt-av r"><b>' + (par.length === 1 ? 'Uma batida foi recusada' : par.length + ' batidas foram recusadas') + ' pelo servidor</b> e não ' + (par.length === 1 ? 'conta' : 'contam') + ': ' +
+      par.map(function (x) { return br(dia(new Date(x.toque + x.dif))) + ' às ' + hm(new Date(x.toque + x.dif)); }).join(', ') + '. ' + esc(par[0].motivo || '') + '<button type="button" class="pt-b" data-pt="denovo">Tentar de novo</button></div>';
+    if (pen.length) h += '<div class="pt-av">' + (M.crachaOk(M.sessao()) || semRede() ? '⏳ ' + (pen.length === 1 ? 'Uma batida guardada' : pen.length + ' batidas guardadas') + ' neste celular. Sobe sozinha quando voltar o sinal e <b>vale a hora do toque</b>.'
+      : '⏳ ' + (pen.length === 1 ? 'Uma batida espera' : pen.length + ' batidas esperam') + ' o seu PIN para subir.<button type="button" class="pt-b" data-pt="pin">Digitar o PIN e enviar</button>') + '</div>';
+    if (semBanco && memoria.length) h += '<div class="pt-av r">Este celular não deixou guardar a batida. <b>Não feche esta página</b> até ela subir.</div>';
+    h += '<button type="button" class="pt-b p" data-pt="registrar">Registrar ponto</button><div class="pt-s pt-c" style="margin-top:8px">' + dica + '</div><div class="pt-at"><button type="button" class="pt-b" data-pt="comprovantes">Meus comprovantes</button><div class="z">Pedidos e ajustes<small>em breve</small></div></div></div>';
+    c.innerHTML = h;
+  }
+  function pintou() {
+    clearInterval(relogio); tela = '';
+    var g = M.corpo.querySelector('[data-parte="Ponto"]');
+    if (!P || !P.bate_ponto) return;
+    if (g) g.remove();
+    var c = document.createElement('div'); c.id = 'ptCartao'; var eu = M.corpo.querySelector('.eu');
+    if (eu && eu.nextSibling) M.corpo.insertBefore(c, eu.nextSibling); else M.corpo.appendChild(c);
+    var s = M.corpo.querySelector('.sec'), t = s && s.querySelector('h2');
+    if (t) { s.classList.add('pt-dobra', 'pt-fecha'); t.setAttribute('role', 'button'); t.tabIndex = 0; t.setAttribute('aria-expanded', 'false'); t.insertAdjacentHTML('beforeend', '<span>ver ▾</span>');
+      var abre = function () { var f = s.classList.toggle('pt-fecha'); t.setAttribute('aria-expanded', String(!f)); t.lastChild.textContent = f ? 'ver ▾' : 'fechar ▴'; }; t.addEventListener('click', abre); t.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); abre(); } }); }
+    pintarCartao(); relogio = setInterval(function () { if (!document.hidden && !(document.activeElement && document.activeElement.closest('#ptCartao'))) pintarCartao(); }, 15000);
+  }
+
+  // ── as telas ──
+  function abrir(nome, titulo, html) { tela = nome; clearInterval(relogio); M.corpo.innerHTML = html; document.querySelector('.top h1').textContent = titulo; window.scrollTo(0, 0); }
+  function sair() { tela = ''; document.querySelector('.top h1').textContent = 'Minha área'; M.inicio(); }
+  document.querySelector('.volta').addEventListener('click', function (e) { if (tela) { e.preventDefault(); if (R && tela !== 'feito') guardaMeu('ponto_rascunho', null); R = null; sair(); } });
+  function aviso(t) { var a = el('ptErro'); if (a) { a.textContent = t; a.style.display = t ? '' : 'none'; } }
+  var ERRO = '<div class="pt-av r" id="ptErro" role="alert" style="display:none"></div>';
+
+  var R = null;                                                                                        // a batida em andamento
+  function iniciar() {
+    var L = daJornada(deHoje()), sug = sugere(L.length), u = L[L.length - 1];
+    if (sug === 'volta_almoco' && u && u.tipo === 'saida_almoco') { var p = minuto(agora()) - minuto(u.t); if (p < almoco()) return telaAlmoco(u, p); }
+    registrar(sug, false);
+  }
+  function telaAlmoco(u, p) {
+    var min = almoco(), fim = (minuto(u.t) + min) * 6e4, vez = Number(P && P.almocos_curtos_mes || 0) + 1;
+    abrir('almoco', 'Volta do almoço', '<div class="pt-k"><b style="font-size:22px">Faltam ' + falta(min - p) + '</b><div class="pt-s" style="margin-top:4px">para completar ' + falta(min) + ' de almoço. Você saiu às ' + u.h + '.</div><div class="pt-bar"><i style="width:' + Math.round(p / min * 100) + '%"></i></div></div>' +
+      '<div class="pt-av">' + (min >= 60 ? 'O almoço de 1h é obrigatório por lei (CLT, art. 71), mesmo que você prefira voltar antes. ' : '') + '<b>Esta seria a sua ' + vez + 'ª vez neste mês.</b></div>' +
+      '<button type="button" class="pt-b p" data-pt="esperar" data-fim="' + fim + '">Esperar · aviso às ' + hm(new Date(fim)) + '</button><button type="button" class="pt-b" data-pt="explicar">Registrar agora e explicar o motivo</button><div class="pt-s pt-c" style="margin-top:10px">O aviso aparece com esta página aberta.</div>');
+  }
+  function agendar() {
+    clearTimeout(avisoT); var f = Number(meu('ponto_espera')) || 0; if (!f) return; var d = f - agora().getTime();
+    if (d < -30 * 6e4) { guardaMeu('ponto_espera', null); return; }
+    avisoT = setTimeout(function () { guardaMeu('ponto_espera', null); try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) {} if (!tela) { pintarCartao(); var c = el('ptCartao'); if (c) c.insertAdjacentHTML('afterbegin', '<div class="pt-av" role="status"><b>O seu almoço completou.</b> Já pode registrar a volta.</div>'); } }, Math.max(0, d));
+  }
+  function registrar(tipo, explicar, ras) {
+    R = ras ? Object.assign({ uid: novoUid() }, ras) : { uid: novoUid(), tipo: tipo, toque: Date.now(), explicar: explicar, obs: '' };
+    R.dif = dif(); guardaMeu('ponto_rascunho', { tipo: R.tipo, toque: R.toque, explicar: R.explicar, obs: R.obs });
+    var n = daJornada(deHoje()).length + 1;
+    abrir('registrar', rot(R.tipo), '<div class="pt-k"><div class="pt-s" id="ptQual">Vai contar como (' + n + 'ª do dia)</div><select id="ptTipo" aria-label="Tipo da batida">' + TIPOS.map(function (t) { return '<option value="' + t[0] + '"' + (t[0] === R.tipo ? ' selected' : '') + '>' + t[1] + '</option>'; }).join('') + '</select></div>' +
+      '<div class="pt-k"><div class="pt-s">Hora ' + (semRede() ? '(do celular)' : '(do servidor)') + '</div><div class="pt-rel">' + hm(new Date(R.toque + R.dif)) + '</div></div><div class="pt-k"><div class="pt-s">Local</div><b id="ptLocal">Procurando a posição…</b></div>' +
+      (R.explicar ? '<div class="pt-k"><label class="pt-s" for="ptObs">Por que voltar antes de completar o almoço? (obrigatório)</label><textarea id="ptObs" rows="3" maxlength="500">' + esc(R.obs) + '</textarea></div>' : '') + ERRO +
+      '<div class="pt-s pt-c" style="margin:4px 0">A foto serve só para mostrar quem bateu (sem reconhecimento facial).</div><button type="button" class="pt-b p" data-pt="foto">Tirar foto e confirmar</button><button type="button" class="pt-b" data-pt="cancelar">Cancelar</button>');
+    el('ptTipo').addEventListener('change', function () { R.tipo = this.value; document.querySelector('.top h1').textContent = rot(R.tipo); guardaMeu('ponto_rascunho', { tipo: R.tipo, toque: R.toque, explicar: R.explicar, obs: R.obs }); });
+    local(R);
+  }
+  function local(r) {
+    var diz = function (t) { if (R === r && el('ptLocal')) el('ptLocal').innerHTML = t; };
+    if (!navigator.geolocation) { r.semLocal = true; diz('Este celular não dá a posição <span class="pt-s">· vai marcada “sem localização”</span>'); return; }
+    navigator.geolocation.getCurrentPosition(function (p) { r.pos = { lat: p.coords.latitude, lng: p.coords.longitude, precisao: Math.round(p.coords.accuracy) }; r.negado = false; diz('Posição encontrada <span class="pt-s">· precisão ' + r.pos.precisao + ' m</span>'); aviso(''); },
+      function (e) { if (e && e.code === 1) { r.negado = true; diz('Sem permissão de localização'); } else { r.semLocal = true; r.negado = false; diz('Não achei a posição <span class="pt-s">· vai marcada “sem localização”</span>'); aviso(''); } },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+  }
+  // a câmera DENTRO da página (a do sistema pode fechar o navegador no Android e perder a batida); sem ela, a do sistema
+  function reduzir(fonte, w, h) { return new Promise(function (ok) { var k = Math.min(1, 320 / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k); c.getContext('2d').drawImage(fonte, 0, 0, c.width, c.height); c.toBlob(ok, 'image/jpeg', 0.6); }); }
+  function doSistema() {
+    return new Promise(function (ok) {
+      var i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.setAttribute('capture', 'user'); i.style.display = 'none'; document.body.appendChild(i);
+      i.addEventListener('cancel', function () { i.remove(); ok(null); });
+      i.addEventListener('change', function () { var f = i.files && i.files[0]; i.remove(); if (!f) return ok(null); var im = new Image(), u = URL.createObjectURL(f);
+        im.onload = function () { reduzir(im, im.naturalWidth, im.naturalHeight).then(function (b) { URL.revokeObjectURL(u); ok(b); }); }; im.onerror = function () { URL.revokeObjectURL(u); ok(null); }; im.src = u; });
+      i.click();
+    });
+  }
+  async function camera() {
+    var st; try { st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 } }, audio: false }); } catch (e) { return doSistema(); }
+    return new Promise(function (ok) {
+      var d = document.createElement('div'); d.className = 'pt-cam'; d.innerHTML = '<video autoplay playsinline muted></video><div><button type="button" class="pt-b">Cancelar</button><button type="button" class="pt-b p">Tirar foto</button></div>'; document.body.appendChild(d);
+      var v = d.querySelector('video'), b = d.querySelectorAll('button'); v.srcObject = st;
+      var fim = function (r) { st.getTracks().forEach(function (t) { t.stop(); }); d.remove(); ok(r); };
+      b[0].addEventListener('click', function () { fim(null); });
+      b[1].addEventListener('click', function () { if (!v.videoWidth) return; b[1].disabled = true; reduzir(v, v.videoWidth, v.videoHeight).then(fim); });
+    });
+  }
+  async function foto() {
+    var r = R; if (!r || r.ocupado) return;
+    if (r.negado) { aviso('Sem a permissão de localização o ponto não é registrado. Libere a localização para este site no celular e toque de novo.'); local(r); return; }
+    if (!r.pos && !r.semLocal) { aviso('Ainda procurando a posição. Espere uns segundos.'); return; }
+    if (r.explicar) { r.obs = (el('ptObs').value || '').trim(); if (r.obs.length < 5) { aviso('Escreva o motivo para voltar antes.'); el('ptObs').focus(); return; } guardaMeu('ponto_rascunho', { tipo: r.tipo, toque: r.toque, explicar: true, obs: r.obs }); }
+    r.ocupado = true; var b = null; try { b = await camera(); } finally { r.ocupado = false; }
+    if (R !== r) return;
+    if (!b) { aviso('A foto é obrigatória para registrar o ponto.'); return; }
+    if (b.size > 300000) { aviso('A foto ficou grande demais. Tire outra.'); return; }
+    r.foto = await b.arrayBuffer(); confirmar();
+  }
+
+  // ── confirmar que é a pessoa ──
+  function digitalAqui() { var d = meu('ponto_digital'); return d && window.PublicKeyCredential ? d : null; }
+  function confirmar() {
+    if (pinHa() < 5 * 6e4 && M.crachaOk(M.sessao())) return gravar('pin');
+    if (semRede() && !digitalAqui()) return gravar('nenhuma');
+    telaConfirmar(!digitalAqui());
+  }
+  function telaConfirmar(pin) {
+    var u = R.url || (R.url = URL.createObjectURL(new Blob([R.foto], { type: 'image/jpeg' })));
+    abrir('confirmar', rot(R.tipo), '<img class="pt-foto" alt="A sua foto" src="' + u + '"><div class="pt-c"><b style="font-size:18px">Confirme que é você</b><div class="pt-s">' + esc(rot(R.tipo)) + ' · ' + hm(new Date(R.toque + R.dif)) + '</div></div>' + ERRO +
+      (pin ? '<input class="pt-in pin" id="ptPin" type="text" inputmode="numeric" autocomplete="off" maxlength="12" aria-label="PIN do ProperHub" placeholder="PIN"><button type="button" class="pt-b p" data-pt="pinok">Confirmar com o PIN</button>' + (digitalAqui() ? '<button type="button" class="pt-b" data-pt="digital">Usar a digital</button>' : '')
+        : '<button type="button" class="pt-b p" data-pt="digital">Usar a digital</button>' + (semRede() ? '' : '<button type="button" class="pt-b" data-pt="usarpin">Digitar o PIN</button>')) +
+      '<div id="ptSem"></div>');
+    if (pin) el('ptPin').focus();
+  }
+  function semConfirmar(t) { var s = el('ptSem'); if (s) s.innerHTML = '<button type="button" class="pt-b" data-pt="semconf">Registrar sem confirmar</button><div class="pt-s pt-c" style="margin-top:6px">A batida vale; o RH vê que ficou sem confirmação.</div>'; aviso(t); }
+  // o PIN é um login novo na Edge: prova quem é, e renova a sessão. Só serve o PIN da MESMA pessoa
+  async function login(pin) {
+    var h = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(pin)))).map(function (b) { return b.toString(16).padStart(2, '0'); }).join(''), r, j;
+    try { r = await comPrazo(EDGE_LOGIN, { method: 'POST', body: JSON.stringify({ acao: 'login', pin_hash: h, aparelho: String(navigator.userAgent || '').slice(0, 120) }) }, 12000); j = await r.json(); } catch (e) { throw Erro('rede', 'Não deu para conferir o PIN agora: sem resposta do servidor.'); }
+    if (r.status >= 500) throw Erro('rede', 'Não deu para conferir o PIN agora (' + r.status + ').');
+    if (!(j && j.valido === true && j.supa_token && j.tecnico)) throw Erro('recusa', 'PIN não reconhecido. Confira e digite de novo; se estiver certo, entre uma vez pelo Hub.');
+    if (String(j.tecnico.id) !== M.eu()) throw Erro('recusa', 'Este PIN é de outra pessoa.');
+    var s = M.sessao() || {}; s.supa_token = j.supa_token; s.token_at = new Date().toISOString();
+    var t = JSON.stringify(s); try { localStorage.setItem('proper_session', t); localStorage.removeItem('pc_supa_token'); } catch (e) {} try { sessionStorage.setItem('proper_session', t); } catch (e) {}
+  }
+  async function pinOk(bt) {
+    var c = el('ptPin'), v = (c.value || '').trim(); if (!v) { aviso('Digite o seu PIN.'); c.focus(); return; }
+    bt.disabled = true; aviso('');
+    try { await login(v); } catch (e) { bt.disabled = false; if (e.tipo === 'rede') { if (R) semConfirmar(e.message); else aviso(e.message); } else { c.value = ''; aviso(e.message); c.focus(); } return; }
+    if (R) gravar('pin'); else { sair(); enviar(); }
+  }
+  function desafio(r) { return ['ponto', M.eu(), r.uid, r.tipo, new Date(r.toque).toISOString()].join('|'); }
+  async function digital(bt) {
+    var d = digitalAqui(), r = R; bt.disabled = true; aviso('');
+    try {
+      var h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(desafio(r)));
+      var a = await navigator.credentials.get({ publicKey: { challenge: h, rpId: location.hostname, allowCredentials: [{ type: 'public-key', id: de64(d.credencial), transports: ['internal'] }], userVerification: 'required', timeout: 60000 } });
+      r.digital = { credencial: d.credencial, auth: b64(a.response.authenticatorData), cliente: b64(a.response.clientDataJSON), assinatura: b64(a.response.signature) };
+    } catch (e) { bt.disabled = false; if (semRede()) semConfirmar('A digital não foi lida.'); else { telaConfirmar(true); aviso('A digital não foi lida. Use o PIN.'); } return; }
+    if (R === r) gravar('digital');
+  }
+  async function cadastrarDigital(bt) {
+    bt.disabled = true;
+    try {
+      var s = M.sessao() || {}, n = s.nome_tecnico || M.eu();
+      var c = await navigator.credentials.create({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), rp: { id: location.hostname, name: 'ProperHub' }, user: { id: new TextEncoder().encode(M.eu()).slice(0, 64), name: n, displayName: n },
+        pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required' }, attestation: 'none', timeout: 60000 } });
+      var id = b64(c.rawId), j = await rpc('rh_digital_salvar', { credencial: id, chave: b64(c.response.getPublicKey()), alg: c.response.getPublicKeyAlgorithm(), aparelho: String(navigator.userAgent || '').slice(0, 80) });
+      if (!j.ok) throw Erro('recusa', j.erro || 'Não deu para cadastrar.');
+      guardaMeu('ponto_digital', { credencial: id }); bt.outerHTML = '<div class="pt-s pt-c" style="margin-top:12px">✓ Digital cadastrada neste celular.</div>';
+    } catch (e) { bt.disabled = false; aviso(e.tipo ? e.message : 'A digital não foi cadastrada. Dá para tentar na próxima batida.'); }
+  }
+
+  async function gravar(metodo) {
+    var r = R; if (!r || r.gravando) return; r.gravando = true;
+    var t = new Date(r.toque), x = { uid: r.uid, quem: M.eu(), toque: r.toque, dif: r.dif, offline: semRede(), foto: r.foto, caminho: (P.pasta || '') + '/' + dia(new Date(r.toque + r.dif)).slice(0, 7) + '/' + r.uid + '.jpg',
+      p: { uid: r.uid, tipo: r.tipo, hora_celular: t.toISOString(), metodo: metodo, aparelho: String(navigator.userAgent || '').slice(0, 80), observacao: r.obs || undefined } };
+    x.p.foto = x.caminho; if (r.digital) x.p.digital = r.digital;
+    if (r.pos) { x.p.lat = r.pos.lat; x.p.lng = r.pos.lng; x.p.precisao = r.pos.precisao; } else x.p.sem_local = true;
+    var guardou = await guardar(x); if (guardou) guardaMeu('ponto_rascunho', null);                     // o rascunho só sai depois de guardada
+    if (r.tipo === 'volta_almoco') { guardaMeu('ponto_espera', null); clearTimeout(avisoT); }
+    if (r.url) URL.revokeObjectURL(r.url);
+    R = null; await lerFila(); telaFeito(x);
+    if (enviando) await enviando;
+    if (!feitas[x.uid]) await enviar();
+    if (feitas[x.uid]) guardaMeu('ponto_rascunho', null);
+    if (tela === 'feito' && el('ptFeito') && el('ptFeito').dataset.uid === x.uid) telaFeito(x);
+  }
+  function telaFeito(x) {
+    ultima = x; var j = feitas[x.uid], fila = minhas.filter(function (y) { return y.uid === x.uid; })[0], h = j ? j.h : hm(new Date(x.toque + x.dif)), ic, tit, sub, ac = '';
+    if (j) {
+      ic = '<div class="pt-ok">✓</div>'; tit = j.conta ? 'Ponto registrado' : 'Batida repetida'; sub = 'Comprovante nº ' + String(j.nsr).padStart(9, '0');
+      if (!j.conta) sub += '<br>Você já tinha batido há poucos minutos: vale a primeira. Esta fica guardada e não conta.';
+      if (j.offline) sub += '<br>Feita sem internet: vale a hora do toque.';
+      if (j.confirmacao && j.confirmacao.situacao === 'sem') sub += '<br>Ficou sem confirmação de PIN ou digital: o RH vê.';
+      ac = '<button type="button" class="pt-b p" data-pt="ver" data-nsr="' + j.nsr + '">Ver comprovante</button>';
+      if (window.PublicKeyCredential && !digitalAqui() && pinHa() < 9 * 6e4) ac += '<button type="button" class="pt-b" data-pt="cadastrar">Usar a digital nas próximas batidas</button>';
+    } else if (fila && fila.parada) {
+      ic = '<div class="pt-ok r">!</div>'; tit = 'A batida NÃO foi registrada'; sub = 'Motivo: ' + esc(fila.motivo); ac = '<button type="button" class="pt-b p" data-pt="denovo">Tentar de novo</button>';
+    } else if (falhou[x.uid] || semRede()) {
+      ic = '<div class="pt-ok g">⏳</div>'; tit = 'Guardada no celular'; sub = 'Sobe sozinha quando voltar o sinal, com a Minha área aberta.<br>Vale esta hora. O comprovante sai depois.';
+      if (falhou[x.uid] === 'pin' && !semRede()) { sub = 'Falta o seu PIN para ela subir. Vale esta hora.'; ac = '<button type="button" class="pt-b p" data-pt="pin">Digitar o PIN e enviar</button>'; }
+      if (memoria.some(function (y) { return y.uid === x.uid; })) sub += '<br><b>Este celular não deixou guardar: não feche esta página até ela subir.</b>';
+    } else { ic = '<div class="pt-ok g">⏳</div>'; tit = 'Enviando…'; sub = 'O comprovante aparece aqui.'; }
+    abrir('feito', 'Ponto', '<div class="pt-k pt-c" id="ptFeito" data-uid="' + x.uid + '"' + (j ? ' data-ok="1"' : '') + ' role="status"' + (fila && fila.parada ? ' style="border-color:#EF4444"' : '') + '>' + ic + '<b style="font-size:20px">' + tit + '</b><div class="pt-rel" style="margin:8px 0">' + h + '</div><div>' + esc(rot(x.p.tipo)) + '</div><div class="pt-s" style="margin-top:6px">' + sub + '</div></div>' + ERRO + ac + '<button type="button" class="pt-b" data-pt="voltar">Voltar</button>');
+  }
+
+  // ── comprovantes ──
+  function mesAnt(m, d) { var t = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5)) - 1 + d, 1)); return t.toISOString().slice(0, 7); }
+  async function comprovantes(mes) {
+    mes = mes || dia(agora()).slice(0, 7);
+    abrir('comprovantes', 'Meus comprovantes', '<div class="pt-k"><div class="esq"></div><div class="esq"></div></div>');
+    var j; try { j = await rpc('rh_ponto_comprovantes', { mes: mes }); } catch (e) { if (tela === 'comprovantes') abrir('comprovantes', 'Meus comprovantes', '<div class="aviso"><b>' + (e.tipo === 'pin' ? 'Digite o PIN' : 'Não abriu agora') + '</b>' + (e.tipo === 'pin' ? 'A sua sessão venceu.' : 'Os comprovantes abrem com internet. ' + esc(e.message)) + '</div><button type="button" class="pt-b p" data-pt="' + (e.tipo === 'pin' ? 'pin' : 'comprovantes') + '">' + (e.tipo === 'pin' ? 'Digitar o PIN' : 'Tentar de novo') + '</button>'); return; }
+    if (tela !== 'comprovantes') return;
+    var nav = '<div class="pt-l" style="align-items:center;margin-bottom:8px"><button type="button" class="pt-b" style="width:52px;margin:0" aria-label="Mês anterior" data-pt="comprovantes" data-mes="' + mesAnt(mes, -1) + '">‹</button><b>' + mes.slice(5) + '/' + mes.slice(0, 4) + '</b><button type="button" class="pt-b" style="width:52px;margin:0" aria-label="Mês seguinte" data-pt="comprovantes" data-mes="' + mesAnt(mes, 1) + '"' + (mes >= dia(agora()).slice(0, 7) ? ' disabled' : '') + '>›</button></div>';
+    abrir('comprovantes', 'Meus comprovantes', nav + '<div class="pt-k">' + ((j.itens || []).map(function (i) { return '<button type="button" class="pt-lin" data-pt="ver" data-nsr="' + Number(i.nsr) + '"><span>' + br(i.dia) + ' · ' + esc(i.h) + ' · ' + esc(rot(i.tipo).toLowerCase()) + '</span><span class="pt-s">nº ' + Number(i.nsr) + ' ›</span></button>'; }).join('') || '<div class="pt-s pt-c">Nenhuma batida neste mês.</div>') + '</div>');
+  }
+  var atual = null;
+  function cpf(c) { c = String(c || ''); return c.length === 11 ? c.replace(/(\d{3})(\d{3})(\d{3})(\d\d)/, '$1.$2.$3-$4') : c || '—'; }
+  function cnpj(c) { c = String(c || ''); return c.length === 14 ? c.replace(/(\d\d)(\d{3})(\d{3})(\d{4})(\d\d)/, '$1.$2.$3/$4-$5') : c || '—'; }
+  function linhas(j) {
+    var c = j.comprovante, dh = String(c.data_hora), m = { pin: 'PIN', digital: 'digital', nenhuma: 'sem confirmação' };
+    return [['NSR', String(c.nsr).padStart(9, '0')], ['Empresa', c.empresa || '—'], ['CNPJ', cnpj(c.cnpj)], ['Endereço', c.endereco || '—'], ['Trabalhador', c.trabalhador], ['CPF', cpf(c.cpf)],
+      ['Data e hora', br(dh) + '/' + dh.slice(0, 4) + ' ' + dh.slice(11, 16)], ['Tipo', rot(c.tipo)], ['Registro', c.offline ? 'sem internet (hora do toque)' : 'com internet'], ['Confirmação', m[j.confirmacao] || 'sem confirmação'], ['Código de conferência', j.codigo]];
+  }
+  async function ver(nsr) {
+    abrir('comprovante', 'Comprovante', '<div class="pt-pdf"><div class="esq"></div><div class="esq"></div></div>');
+    try { atual = await rpc('rh_ponto_comprovantes', { nsr: Number(nsr) }); } catch (e) { if (tela === 'comprovante') abrir('comprovante', 'Comprovante', '<div class="aviso"><b>Não abriu agora</b>' + esc(e.message) + '</div><button type="button" class="pt-b p" data-pt="ver" data-nsr="' + Number(nsr) + '">Tentar de novo</button><button type="button" class="pt-b" data-pt="voltar">Voltar</button>'); return; }
+    if (tela !== 'comprovante') return;
+    abrir('comprovante', 'Comprovante', '<div class="pt-pdf"><b>Comprovante de Registro de Ponto do Trabalhador</b><div style="height:8px"></div>' + linhas(atual).map(function (l) { return '<p><span>' + l[0] + '</span><b>' + esc(l[1]) + '</b></p>'; }).join('') + '</div>' + ERRO + '<button type="button" class="pt-b p" data-pt="baixar">Baixar ou enviar</button><button type="button" class="pt-b" data-pt="comprovantes">Todos os comprovantes</button>');
+  }
+  // o PDF é uma folha de texto: escrito aqui, sem biblioteca (Helvetica, WinAnsi)
+  function pdf(j) {
+    function t(s) { return String(s == null ? '' : s).replace(/[–—]/g, '-').replace(/[^\x20-\x7e\xa0-\xff]/g, '?').replace(/([\\()])/g, '\\$1'); }
+    var y = 780, c = 'BT /F2 14 Tf 50 ' + y + ' Td (' + t('Comprovante de Registro de Ponto do Trabalhador') + ') Tj ET\n'; y -= 34;
+    linhas(j).forEach(function (l) { var v = String(l[1]), p = v.match(/.{1,64}/g) || ['']; c += 'BT /F1 10 Tf 0.4 g 50 ' + y + ' Td (' + t(l[0]) + ') Tj ET\n'; p.forEach(function (q) { c += 'BT /F2 10 Tf 0 g 180 ' + y + ' Td (' + t(q) + ') Tj ET\n'; y -= 15; }); y -= 6; });
+    var o = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R]/Count 1>>', '<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 5 0 R/F2 6 0 R>>>>/Contents 4 0 R>>', '<</Length ' + c.length + '>>\nstream\n' + c + 'endstream',
+      '<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>', '<</Type/Font/Subtype/Type1/BaseFont/Helvetica-Bold/Encoding/WinAnsiEncoding>>'], s = '%PDF-1.4\n', pos = [];
+    o.forEach(function (x, i) { pos.push(s.length); s += (i + 1) + ' 0 obj\n' + x + '\nendobj\n'; });
+    var ini = s.length; s += 'xref\n0 ' + (o.length + 1) + '\n0000000000 65535 f \n' + pos.map(function (p) { return String(p).padStart(10, '0') + ' 00000 n \n'; }).join('') + 'trailer\n<</Size ' + (o.length + 1) + '/Root 1 0 R>>\nstartxref\n' + ini + '\n%%EOF';
+    return new Blob([Uint8Array.from(s, function (ch) { return ch.charCodeAt(0) & 255; })], { type: 'application/pdf' });
+  }
+  async function baixar() {
+    var b = pdf(atual), n = 'comprovante_ponto_' + String(atual.comprovante.nsr).padStart(9, '0') + '.pdf', f = null;
+    try { f = new File([b], n, { type: 'application/pdf' }); if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f] }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+    var a = document.createElement('a'), u = URL.createObjectURL(b); a.href = u; a.download = n; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 30000);
+  }
+  function telaPin() {
+    R = null; abrir('pin', 'Digite o seu PIN', '<div class="pt-k"><b>Para enviar as batidas guardadas</b><input class="pt-in pin" id="ptPin" type="text" inputmode="numeric" autocomplete="off" maxlength="12" aria-label="PIN do ProperHub" placeholder="PIN"></div>' + ERRO + '<button type="button" class="pt-b p" data-pt="pinok">Continuar</button><button type="button" class="pt-b" data-pt="voltar">Voltar</button>'); el('ptPin').focus();
+  }
+
+  M.corpo.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.id === 'ptPin') { var b = M.corpo.querySelector('[data-pt="pinok"]'); if (b && !b.disabled) pinOk(b); } });
+  M.corpo.addEventListener('click', async function (ev) {
+    var b = ev.target.closest && ev.target.closest('[data-pt]'); if (!b || b.disabled) return;
+    switch (b.dataset.pt) {
+      case 'registrar': iniciar(); break;
+      case 'terminar': var r = meu('ponto_rascunho'); if (r) registrar(r.tipo, r.explicar, r); break;
+      case 'descartar': guardaMeu('ponto_rascunho', null); pintarCartao(); break;
+      case 'esperar': guardaMeu('ponto_espera', Number(b.dataset.fim)); agendar(); sair(); break;
+      case 'explicar': registrar('volta_almoco', true); break;
+      case 'cancelar': guardaMeu('ponto_rascunho', null); R = null; sair(); break;
+      case 'foto': foto(); break;
+      case 'usarpin': telaConfirmar(true); break;
+      case 'pinok': pinOk(b); break;
+      case 'digital': digital(b); break;
+      case 'semconf': gravar('nenhuma'); break;
+      case 'cadastrar': cadastrarDigital(b); break;
+      case 'denovo': b.disabled = true; for (var i = 0; i < minhas.length; i++) if (minhas[i].parada) { minhas[i].parada = false; await guardar(minhas[i]); }
+        var f = el('ptFeito'), x = f && minhas.filter(function (y) { return y.uid === f.dataset.uid; })[0]; await enviar(); if (x && tela === 'feito') telaFeito(x); break;
+      case 'pin': telaPin(); break;
+      case 'comprovantes': comprovantes(b.dataset.mes); break;
+      case 'ver': ver(b.dataset.nsr); break;
+      case 'baixar': baixar(); break;
+      case 'voltar': sair(); break;
+    }
+  });
+
+  // ── a partida ──
+  window.PONTO = { enviar: enviar, pdf: pdf };
+  function tentar() { if (minhas.some(function (x) { return !x.parada; }) && !semRede() && M.crachaOk(M.sessao())) (window.PWAIT && PWAIT.silencioso ? PWAIT.silencioso(enviar) : enviar()); }
+  window.addEventListener('online', function () { if (enviando) enviando.then(tentar); else tentar(); });   // o envio que estava no ar pode ter caído na queda
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { tentar(); if (!tela) pintarCartao(); } });
+  setInterval(tentar, 30000);
+  var off = false; try { off = localStorage.getItem('ponto_off') === '1'; } catch (e) {}
+  if (off) { lerFila().then(tentar); return; }
+  document.addEventListener('minha:pintou', function (ev) {
+    var f = (ev.detail && ev.detail.ficha) || {}; if (!f.bate_ponto || f.vinculo !== 'clt') return;
+    if (!P) P = meu('ponto_dia');
+    pintou();
+    lerFila().then(function () { agendar(); if (!tela) pintarCartao(); return dia_().then(function () { if (!tela) { if (el('ptCartao')) pintarCartao(); else pintou(); } }).catch(function () {}); }).then(tentar);
+  });
+  // sessão vencida: quem já usou o ponto neste aparelho continua podendo bater (o PIN da batida renova a sessão)
+  (function () {
+    var s = M.sessao(); if (!s || M.crachaOk(s)) return;
+    var g = null; try { g = JSON.parse(localStorage.getItem('minha_ficha_v1') || 'null'); } catch (e) {}
+    if (!g || g.de !== M.eu() || !g.d || !meu('ponto_dia')) return;
+    M.d = g.d; M.inicio();
+  })();
+})();
+</script>
+<!-- ████ FIM HUB VNOVO664 ████ -->
 </body>
 </html>
