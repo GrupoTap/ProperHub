@@ -2306,10 +2306,13 @@ window.ESPELHO = window.ESPELHO || (function () {
   }
 
   // ── o pedido ──
-  function form(t) { F = { t: t, parte: false, dia: '', fim: '', hi: '', hf: '', ven: '', obs: '', conf: null, erro: null, longa: false, uid: '', chave: '', aviso: '' }; }
+  function form(t) { F = { t: t, parte: false, dia: '', fim: '', hi: '', hf: '', ven: '', obs: '', conf: null, erro: null, longa: false, uid: '', chave: '', aviso: '', quem: M.eu() }; }
+  function trocou() { if (!F || F.quem === M.eu()) return false; ver++; clearTimeout(relogio); limpa(); if (na()) abrir(); return true; }                // outra pessoa entrou neste aparelho no meio do pedido: não vai no nome dela
+  function limpa() { D = null; F = null; lidoEm = 0; erro = null; conf = ''; indo = ''; dono = M.eu(); }
   function corpo() { return { tipo: F.t, dia: F.dia, dia_fim: F.parte ? F.dia : F.fim || F.dia, hora_ini: F.parte ? F.hi : '', hora_fim: F.parte ? F.hf : '', vender: F.t === 'ferias' ? String(F.ven).trim() : '' }; }
   function pronto() { return !!(F.dia && (!F.parte || (F.hi && F.hf)) && (F.t === 'folga' || F.fim)); }
   function conferir(ja) {                                                                               // o banco confere enquanto a pessoa escolhe
+    if (trocou()) return;
     clearTimeout(relogio); F.conf = null; F.erro = null; F.aviso = ''; F.espera = false; var meu = ++ver, f = F, p;
     if (!pronto()) { resposta(); return; }
     p = corpo(); if (p.dia_fim < p.dia) { F.erro = { tipo: 'recusa', message: 'O último dia vem antes do primeiro.' }; resposta(); return; }
@@ -2332,7 +2335,7 @@ window.ESPELHO = window.ESPELHO || (function () {
     else if (j) {
       if (j.erros.length) h = '<div class="pt-av r">' + j.erros.map(function (x) { return '<p>' + esc(x) + '</p>'; }).join('') + (j.erros.some(function (x) { return /não podem estar fora juntos|está fora, precisa/.test(x); }) ? '<p>Converse com o colega e escolha outras datas.</p>' : '') + '</div>' + (j.como_folga ? '<div class="pt-av">É uma folga? <button type="button" class="ff-bt" data-ff="comofolga">Pedir como folga</button></div>' : '');
       else {
-        h = '<div class="ff-ok">' + frase(j) + '</div>'; bk = j.banco;
+        h = '<div class="ff-ok">' + frase(j) + '</div>' + (j.aviso ? '<div class="pt-av" id="ffLimite">' + esc(j.aviso) + '</div>' : ''); bk = j.banco;
         if (bk && bk.depois != null) h += '<div class="' + (bk.depois < 0 ? 'pt-av' : 'pt-s') + '" id="ffBanco"' + (bk.depois < 0 ? '' : ' style="margin-bottom:8px"') + '>Seu banco tem ' + E.sal(bk.hoje) + ' hoje. Com esta folga' + (bk.outras ? ' e as outras já marcadas' : '') + ' fica em ' + E.sal(bk.depois) + '.</div>';
       }
     }
@@ -2366,7 +2369,7 @@ window.ESPELHO = window.ESPELHO || (function () {
     var fim = x.tipo === 'ferias' ? 'as' : x.tipo === 'folga' ? 'a' : 'o', s = ({ aguardando: ['aguardando', 'a'], aprovado: ['aprovad' + fim, 'o'], recusado: ['recusad' + fim, 'r'], cancelado: ['cancelad' + fim, ''] })[x.situacao], k = x.pedido ? 'p' + x.pedido : 'a' + x.ausencia, L = [];
     if (!x.hora_ini && x.tipo !== 'folga') L.push(nd(x.dias)); if (x.vendidos) L.push('vendendo ' + nd(x.vendidos));
     if (x.situacao === 'aprovado') { L.push((x.lancada ? 'lançad' + fim : '') + (x.lancada ? ' ' : '') + 'por ' + esc(x.nome)); if (x.empresa) L.push('por conta da empresa'); }
-    if (x.situacao === 'recusado') L.push('por ' + esc(x.nome)); if (x.resposta) L.push('Motivo: ' + esc(x.resposta));
+    if (x.situacao === 'recusado' || (x.situacao === 'cancelado' && x.escritorio)) L.push('por ' + esc(x.nome)); if (x.resposta) L.push('Motivo: ' + esc(x.resposta));
     return '<div class="ff-li' + (x.pedido && x.pedido === novo ? ' novo' : '') + '" data-item="' + k + '"><div class="pt-l"><span><b>' + NOME[x.tipo] + '</b> ' + per(x) + (x.hora_ini ? ' · ' + esc(x.hora_ini) + ' às ' + esc(x.hora_fim) : '') + '</span><span class="pp-st ' + s[1] + '">' + s[0] + '</span></div>' + (L.length ? '<small>' + L.join(' · ') + '</small>' : '') +
       (!x.pode ? '' : conf === k ? '<div class="pp-x"><span>A data fica livre. Confirma?</span><button type="button" data-ff="sim" data-k="' + k + '"' + (indo ? ' disabled' : '') + '>' + (indo === k ? 'Liberando…' : 'Sim, ' + (x.pedido ? 'desistir' : 'cancelar')) + '</button><button type="button" data-ff="nao"' + (indo ? ' disabled' : '') + '>Não</button></div>' + (falha ? '<div class="pt-av r" role="alert">' + falha + '</div>' : '')
         : '<button type="button" class="ff-bt" data-ff="desistir" data-k="' + k + '">' + (x.pedido ? 'Desistir do pedido' : 'Cancelar') + '</button>') + '</div>';
@@ -2376,7 +2379,7 @@ window.ESPELHO = window.ESPELHO || (function () {
     return '<div class="pt-k" id="ffSaldo"><div class="pp-t">' + (r ? 'Meu recesso' : 'Meu saldo de férias') + '</div>' + (D.sem_saldo ? '<div class="pt-av">O escritório ainda não conferiu o seu saldo: os números podem mudar.</div>' : '') + (D.periodos.map(function (p) {
       var venceu = p.limite && p.completo && p.sobram > 0 && p.limite < D.hoje;
       return '<div class="ff-li"><b>' + E.brA(p.ini) + ' a ' + E.brA(p.fim) + '</b><small' + (venceu ? ' style="color:#FCA5A5"' : '') + '>' + (r ? 'recesso deste ano de estágio, sem venda' : p.completo ? (venceu ? 'o prazo venceu em ' : 'tirar até ') + E.brA(p.limite) : 'em formação · dá direito a partir de ' + E.brA(soma(p.fim, 1))) + '</small><div class="ff-sa">' +
-        [['direito', p.direito], ['tirados', p.tirados], ['pedidos', p.pedidos], ['vendidos', p.vendidos], ['sobram', p.sobram]].map(function (c) { return '<span><b>' + String(c[1]).replace('-', '−') + '</b>' + c[0] + '</span>'; }).join('') + '</div></div>'; }).join('') || '<div class="pt-s">Sem período com saldo agora.</div>') + '</div>';
+        [['direito', p.direito], ['aprovados', p.tirados], ['pedidos', p.pedidos], ['vendidos', p.vendidos], ['sobram', p.sobram]].map(function (c) { return '<span><b>' + String(c[1]).replace('-', '−') + '</b>' + c[0] + '</span>'; }).join('') + '</div></div>'; }).join('') || '<div class="pt-s">Sem período com saldo agora.</div>') + '</div>';
   }
   function pintar() {
     var h = '', y = window.scrollY, antes = na(), foco = document.activeElement && document.activeElement.id;
@@ -2393,9 +2396,9 @@ window.ESPELHO = window.ESPELHO || (function () {
   }
   function abrir() { erro = null; conf = ''; falha = ''; novo = 0; if (F && !F.dia && !F.obs) F = null; pintar(); window.scrollTo(0, 0); if (F && D && D.itens) conferir(true); ler(); }
   function enviar() {
-    var p, k; if (indo || !F.conf || F.conf.erros.length) return; p = corpo(); if (F.chave2 !== JSON.stringify(p)) { conferir(true); return; }
+    var p, k; if (trocou() || indo || !F.conf || F.conf.erros.length) return; p = corpo(); if (F.chave2 !== JSON.stringify(p)) { conferir(true); return; }
     if (F.t === 'folga' && F.conf.dias > 7 && !F.longa) { F.aviso = '<div class="pt-av" id="ffLonga">São ' + nd(F.conf.dias) + ' de folga. Tantos dias costumam ser ' + NOME[D.tipo].toLowerCase() + '.<br><button type="button" class="ff-bt" data-ff="comoferias">Pedir como ' + NOME[D.tipo].toLowerCase() + '</button><button type="button" class="ff-bt" data-ff="longa">É folga mesmo</button></div>'; resposta(); return; }
-    p.observacao = F.obs.trim(); p.quem = M.eu(); k = JSON.stringify(p); if (F.chave !== k) { F.uid = T.novoUid('fe'); F.chave = k; } p.uid = F.uid;      // o mesmo pedido reenviado leva o mesmo número; mudou, é outro
+    p.observacao = F.obs.trim(); p.quem = F.quem; k = JSON.stringify(p); if (F.chave !== k) { F.uid = T.novoUid('fe'); F.chave = k; } p.uid = F.uid;      // o mesmo pedido reenviado leva o mesmo número; mudou, é outro
     indo = 'enviar'; F.aviso = ''; resposta(); var f = F;
     T.rpc('rh_ferias_pedir', p).then(function (j) { indo = ''; if (F === f) F = null; novo = j.id; if (!na()) return; pintar(); return ler().then(function () { var n = na() && M.corpo.querySelector('.ff-li.novo'); if (n) n.scrollIntoView({ block: 'center' }); }); },
       function (e) { indo = ''; f.aviso = '<div class="pt-av r" role="alert">Não foi enviado. ' + (e.tipo === 'rede' ? 'Sem conexão: toque em "Enviar pedido" de novo, não duplica.' : e.tipo === 'pin' ? 'A sua sessão venceu.<button type="button" class="pt-b" data-pt="pin">Digitar o PIN</button>' : esc(e.message)) + '</div>'; if (na() && F === f) resposta(); });
@@ -2410,10 +2413,10 @@ window.ESPELHO = window.ESPELHO || (function () {
     switch (b.dataset.ff) {
       case 'abrir': abrir(); break;
       case 'reler': erro = null; pintar(); ler(); break;
-      case 'tipo': if (F && F.t === v) break; a = F; form(v); if (a) { F.dia = a.dia; F.fim = a.parte ? a.dia : a.fim; F.obs = a.obs; } pintar(); conferir(); break;
+      case 'tipo': if (trocou() || (F && F.t === v)) break; a = F; form(v); if (a) { F.dia = a.dia; F.fim = a.parte ? a.dia : a.fim; F.obs = a.obs; } pintar(); conferir(); break;
       case 'parte': F.parte = v === '1'; if (F.parte) F.fim = F.dia; pintar(); conferir(); break;
-      case 'comofolga': a = F; form('folga'); F.dia = a.dia; F.fim = a.fim; F.obs = a.obs; pintar(); conferir(true); break;
-      case 'comoferias': a = F; form(D.tipo); F.dia = a.dia; F.fim = a.fim; F.obs = a.obs; pintar(); conferir(true); break;
+      case 'comofolga': if (trocou()) break; a = F; form('folga'); F.dia = a.dia; F.fim = a.fim; F.obs = a.obs; pintar(); conferir(true); break;
+      case 'comoferias': if (trocou()) break; a = F; form(D.tipo); F.dia = a.dia; F.fim = a.fim; F.obs = a.obs; pintar(); conferir(true); break;
       case 'longa': F.longa = true; F.aviso = ''; enviar(); break;
       case 'conferir': conferir(true); break;
       case 'enviar': enviar(); break;
@@ -2432,7 +2435,7 @@ window.ESPELHO = window.ESPELHO || (function () {
 
   window.FOLGA = { abrir: abrir, ler: ler };
   function chegou() {
-    if (dono !== M.eu()) { D = null; F = null; lidoEm = 0; erro = null; conf = ''; indo = ''; dono = M.eu(); }
+    if (dono !== M.eu()) limpa();
     if (!D) D = T.meu('folga_ferias');
     cartao(); if (Date.now() - lidoEm > 60000 && !T.semRede() && M.crachaOk(M.sessao())) { var f = function () { return ler({ resumo: true }); }; if (window.PWAIT && PWAIT.silencioso) PWAIT.silencioso(f); else f(); }
   }
