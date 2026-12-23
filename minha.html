@@ -2027,7 +2027,7 @@ window.ESPELHO = window.ESPELHO || (function () {
   function mesMais(m, n) { return new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1 + n, 1)).toISOString().slice(0, 7); }
   function hotel(b) { return /hotel/.test(b.tipo || ''); }
   function valem(d) { return (d.batidas || []).filter(function (b) { return b.conta && !hotel(b); }); }
-  function ausencia(a, sem) { return AUS[a.tipo] + (a.hora_ini ? ' ' + a.hora_ini + ' às ' + a.hora_fim : '') + (a.tipo === 'folga' ? (a.desconta ? (sem ? ' (a descontar)' : ' (banco)') : ' (empresa)') : a.tipo === 'atestado' ? ' (abonado)' : ''); }
+  function ausencia(a, sem) { return AUS[a.tipo] + (a.hora_ini ? ' ' + a.hora_ini + ' às ' + a.hora_fim : '') + (a.desconta ? (sem ? ' (a descontar)' : ' (banco)') : a.tipo === 'folga' ? ' (empresa)' : a.tipo === 'atestado' ? ' (abonado)' : ''); }
   // o que aconteceu no dia, em palavras. sem: a pessoa não tem banco · tol: diz também a diferença que ficou na tolerância (só no escritório)
   function obs(d, sem_, tol) {
     var L = [], s = d.sit, n = valem(d).length;
@@ -2040,6 +2040,8 @@ window.ESPELHO = window.ESPELHO || (function () {
     if (s === 'fora' && n && d.saldo == null) L.push('trabalhou na ausência: o escritório decide');
     if (d.extra) L.push('100%: ' + hm(d.extra));
     if (s === 'ok' && !d.escala && n && !d.feriado) L.push((sem(d.dia) === 'sáb' ? 'sábado' : 'dia sem escala') + ': hora por hora');
+    if (d.sem_almoco) L.push('sem almoço registrado');
+    if (d.daqui) L.push((d.daqui === 1 ? '1 batida do aplicativo ficou' : d.daqui + ' batidas do aplicativo ficaram') + ' fora: vale o EzPoint');
     if (d.almoco_curto) L.push('almoço de ' + d.almoco + ' min');
     if (tol && d.dif) L.push('na tolerância (' + sal(d.dif) + ')');
     if (d.venceu) L.push('venceu no banco: ' + hm(d.venceu));
@@ -2210,7 +2212,7 @@ window.ESPELHO = window.ESPELHO || (function () {
       t = J.totais; var ez = t.dias_ez > 0, so = ez && !t.dias_aqui, L = J.dias.slice().reverse().map(function (d) { return dia(d, !J.banco); }).join('');
       if (ez) h += '<div class="pt-av">' + (so ? 'Este mês veio do EzPoint. É só para consulta: as contas são as de lá.' : 'Uma parte deste mês veio do EzPoint: nesses dias as contas são as de lá e não entram no banco daqui.') + '</div>';
       if (so) h += '<div class="es-mi">' + mini('Trabalhadas', hm(t.feitas)) + mini('Banco no mês, no EzPoint', sal(t.saldo), 'o que entrou menos o que saiu', cor(t.saldo)) + '</div>';
-      else h += banco() + '<div class="es-mi">' + mini('Trabalhadas', hm(t.feitas)) + mini(J.mes === J.hoje.slice(0, 7) ? 'Previstas até hoje' : 'Previstas', hm(t.previstas), ez ? 'só dos dias daqui' : '') + mini('Horas do mês', sal(t.saldo), J.banco ? 'só informativo, não some ao banco' : 'só informativo', cor(t.saldo)) + mini('Domingo e feriado', hm(t.extra), 'pagas a 100%' + (J.banco ? ', fora do banco' : '')) + '</div>';
+      else h += banco() + '<div class="es-mi">' + mini('Trabalhadas', hm(t.feitas)) + mini(J.mes === J.hoje.slice(0, 7) ? 'Previstas até ontem' : 'Previstas', hm(t.previstas), ez ? 'só dos dias daqui' : '') + mini('Horas do mês', sal(t.saldo), J.banco ? 'só informativo, não some ao banco' : 'só informativo', cor(t.saldo)) + mini('Domingo e feriado', hm(t.extra), 'pagas a 100%' + (J.banco ? ', fora do banco' : '')) + '</div>';
       h += L || '<div class="pt-s pt-c" style="padding:14px 0">Nada neste mês.</div>';
       if (L) h += '<div class="pt-av r" id="ptErro" role="alert" style="display:none"></div><button type="button" class="pt-b" data-es="pdf">Baixar em PDF</button>';
     }
