@@ -1694,7 +1694,7 @@ try{
   var TIPOS = [['esqueci', 'Esqueci de bater'], ['engano', 'Bati por engano'], ['justificar', 'Justificar'], ['atestado', 'Atestado']];
   var FRASE = { entrada: 'a entrada', saida_almoco: 'a saída para o almoço', volta_almoco: 'a volta do almoço', saida: 'a saída', chegada_hotel: 'a chegada ao hotel', saida_hotel: 'a saída do hotel' };
   var CURTO = { entrada: 'entrada', saida_almoco: 'almoço', volta_almoco: 'volta', saida: 'saída', chegada_hotel: 'chegada ao hotel', saida_hotel: 'saída do hotel' };
-  var D = null, lidoEm = 0, F = null, novo = '', erro = null, conf = 0, escolha = '', minhas = [], memoria = [], dias = {}, enviando = null, pintando = false, dono = '', tropeco = null;
+  var D = null, lidoEm = 0, F = null, novo = '', erro = null, conf = 0, escolha = '', minhas = [], memoria = [], dias = {}, enviando = null, pintando = false, dono = '', tropeco = null, voo = 0;
   function nomeTipo(k) { for (var i = 0; i < TIPOS.length; i++) if (TIPOS[i][0] === k) return TIPOS[i][1]; return k; }
   function soma(iso, n) { return new Date(Date.parse(iso + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10); }
   function hoje() { return T.dia(T.agora()); }
@@ -1713,13 +1713,15 @@ try{
     var refeitos = [].concat.apply([], L.concat(memoria).map(function (x) { return x.refaz || []; }));                     // o recusado que já foi corrigido some quando o novo entra na fila
     minhas = L.concat(memoria).filter(function (x) { return x.quem === M.eu() && refeitos.indexOf(x.uid) < 0; }).sort(function (a, b) { return a.criado - b.criado; });
     var vao = minhas.filter(function (x) { return !x.parada; }).map(function (x) { return x.uid; });
-    T.ls('minha_pedidos_v1:' + M.eu(), vao.length ? { fila: vao } : null);                               // a chave que o Hub olha para subir a fila sem abrir a Minha área
+    T.ls('minha_pedidos_v1:' + M.eu(), vao.length ? { fila: vao } : null);                               // diz ao Hub que há fila aqui (o Hub que sobe sozinho vem com as diárias; até lá, sobe com a Minha área aberta)
     return minhas;
   }
   async function tirarCom(x) { for (var i = 0, L = [x.uid].concat(x.refaz || []); i < L.length; i++) await tirar(L[i]); }
+  function meuAinda(x) { if (x.quem !== M.eu()) throw T.Erro('dono', 'Outra pessoa entrou neste aparelho.'); }                                  // o crachá pode trocar no meio do envio (outra aba): o pedido espera a dona
   async function mandar(x) {
-    for (var i = x.subiu; i < x.fotos.length; i++) { await T.subir(x.p.anexos[i], x.fotos[i]); x.subiu = i + 1; await guardar(x); }
-    var j = await T.rpc('rh_ponto_pedir', x.p);
+    for (var i = x.subiu; i < x.fotos.length; i++) { meuAinda(x); await T.subir(x.p.anexos[i], x.fotos[i]); x.subiu = i + 1; await guardar(x); }
+    meuAinda(x); var j = await T.rpc('rh_ponto_pedir', Object.assign({ quem: x.quem }, x.p));
+    if (j.ok === false && j.motivo === 'quem') throw T.Erro('dono', j.erro);
     if (j.ok === false && j.motivo === 'foto') { x.subiu = 0; await guardar(x); throw T.Erro('rede', 'A foto ainda não chegou ao servidor.'); }
     if (j.ok !== true) throw T.Erro('recusa', j.erro || 'O servidor recusou o pedido.');
     return j.pedido;
@@ -1731,14 +1733,15 @@ try{
       for (var i = 0; i < L.length; i++) {
         var x = L[i]; if (x.parada) continue;
         try {
-          var p = await mandar(x); await tirarCom(x); foi++; tropeco = null;
+          var p = await mandar(x); await tirarCom(x); foi++; tropeco = null; voo++;                                    // a leitura que estava no ar é de antes deste pedido
           if (D && x.quem === M.eu()) { D.pedidos = [p].concat((D.pedidos || []).filter(function (y) { return y.uid !== p.uid; })); T.guardaMeu('ponto_pedidos', D); }
         } catch (e) {
           if (e.tipo === 'recusa') { x.parada = true; x.motivo = e.message; await guardar(x); tropeco = null; continue; }
-          parou = e.tipo || 'rede'; tropeco = { tipo: parou, cracha: (M.sessao() || {}).supa_token, frase: /^O servidor/.test(e.message || '') }; break;
+          if (/^A foto não subiu \(4/.test(e.message)) { parou = 'rede'; tropeco = { tipo: 'rede', frase: 'a foto do atestado não subiu. ' }; continue; }   // só este espera: os outros seguem
+          parou = e.tipo || 'rede'; tropeco = { tipo: parou, cracha: (M.sessao() || {}).supa_token, frase: /^O servidor/.test(e.message || '') ? 'o servidor não respondeu. ' : '' }; break;
         }
       }
-      await lerFila(); if (foi) carregar(); return parou;
+      await lerFila(); if (foi) carregar(true); return parou;
     })().catch(function () { return 'rede'; }).then(function (r) { enviando = null; refeito(); return r; });
     return enviando;
   }
@@ -1746,11 +1749,11 @@ try{
 
   // ── ler do servidor (e mostrar a última leitura enquanto isso) ──
   var lendo = null;
-  function carregar() {
-    if (lendo) return lendo;
-    var de = M.eu(); lendo = T.rpc('rh_ponto_meus_pedidos', {}).then(function (j) { if (de !== M.eu()) return; D = j; lidoEm = Date.now(); erro = null; dias = {}; T.guardaMeu('ponto_pedidos', j); }, function (e) { erro = e; })
-      .then(function () { lendo = null; refeito(); });
-    return lendo;
+  function carregar(deNovo) {                                                                          // deNovo: o que mudou aqui não pode ser coberto por uma leitura mais velha
+    if (lendo && !deNovo) return lendo;
+    var de = M.eu(), meu = ++voo, q; q = lendo = T.rpc('rh_ponto_meus_pedidos', {}).then(function (j) { if (de !== M.eu() || meu !== voo) return; D = j; lidoEm = Date.now(); erro = null; dias = {}; T.guardaMeu('ponto_pedidos', j); }, function (e) { if (meu === voo) erro = e; })
+      .then(function () { if (lendo === q) lendo = null; refeito(); });
+    return q;
   }
   function naFila(dia) { return minhas.some(function (x) { return !x.parada && x.p.dia <= dia && (x.p.dia_fim || x.p.dia) >= dia; }); }
   function faltando() { return ((D && D.faltando) || []).filter(function (d) { return d.dia < hoje() && !naFila(d.dia); }); }
@@ -1786,7 +1789,7 @@ try{
   function guardados(n) {
     var t = (n === 1 ? '1 pedido guardado' : n + ' pedidos guardados') + ' no celular, ';
     if (!T.semRede() && querPin()) return t + 'esperando o seu PIN.<button type="button" class="pt-b" data-pt="pin">Digitar o PIN e enviar</button>';
-    return t + (enviando && !T.semRede() ? 'enviando…' : (!T.semRede() && tropeco && tropeco.frase ? 'o servidor não respondeu. ' : 'esperando sinal. ') + (n === 1 ? 'Sobe sozinho' : 'Sobem sozinhos') + ' com a Minha área aberta.') + (memoria.length ? ' <b>Este celular não deixou guardar: não feche esta página até subir.</b>' : '');
+    return t + (enviando && !T.semRede() ? 'enviando…' : (!T.semRede() && tropeco && tropeco.frase ? tropeco.frase : 'esperando sinal. ') + (n === 1 ? 'Sobe sozinho' : 'Sobem sozinhos') + ' com a Minha área aberta.') + (memoria.length ? ' <b>Este celular não deixou guardar: não feche esta página até subir.</b>' : '');
   }
 
   // ── a lista ──
@@ -1868,6 +1871,7 @@ try{
     h += campo('ppMot', 'Motivo', '<select id="ppMot">' + ms.map(function (m) { return opc(m.categoria, m.categoria, F.motivo); }).join('') + '</select>') + campo('ppTxt', 'Texto (pode mudar antes de enviar)', '<textarea id="ppTxt" rows="3" maxlength="600">' + esc(F.texto) + '</textarea>') +
       '<div class="pt-av r" id="ptErro" role="alert"' + (F.erro ? '' : ' style="display:none"') + '>' + esc(F.erro) + '</div><button type="button" class="pt-b p" data-pp="enviar"' + (F.indo || F.prep ? ' disabled' : '') + '>' + (F.indo ? 'Enviando…' : F.prep ? 'Preparando as fotos…' : 'Enviar pedido') + '</button><button type="button" class="pt-b" data-pp="fechar">Fechar</button></div>';
     pintando = true; try { T.abrir('pedir', 'Pedidos e ajustes', h); } finally { pintando = false; } window.scrollTo(0, y);   // trocar a tela com um campo em foco dispara o change dele
+    if (el('ppGal')) el('ppGal').onchange = function () { porFotos(F, Array.prototype.map.call(this.files || [], function (a) { return function () { return doArquivo(a); }; })); };   // no próprio campo: a tela pode ser redesenhada com a galeria aberta
     if (foco && /^pp/.test(foco) && el(foco)) el(foco).focus({ preventScroll: true });
   }
   function conta() { var n = Number(F.dias), f = fimDe(); return F.modo !== 'dias' || !F.dias ? '' : (!f ? 'De 1 a 61 dias.' : n === 1 ? '1 dia: ' + br(F.dia) + '.' : n + ' dias: de ' + br(F.dia) + ' a ' + br(f) + ' (corridos, contando o primeiro).'); }
@@ -1946,7 +1950,7 @@ try{
       case 'conf': conf = Number(b.dataset.id); lista(); break;
       case 'naocanc': conf = 0; lista(); break;
       case 'cancelar': b.disabled = true;
-        try { x = (await T.rpc('rh_ponto_pedido_cancelar', { id: b.dataset.id })).pedido; D.pedidos = D.pedidos.map(function (y) { return y.uid === x.uid ? x : y; }); conf = 0; if (na('pedidos')) lista(); carregar(); }
+        try { x = (await T.rpc('rh_ponto_pedido_cancelar', { id: b.dataset.id })).pedido; D.pedidos = D.pedidos.map(function (y) { return y.uid === x.uid ? x : y; }); conf = 0; if (na('pedidos')) lista(); carregar(true); }
         catch (e) { conf = 0; erro = e.tipo === 'pin' ? e : null; if (na('pedidos')) { lista(); if (e.tipo !== 'pin') M.corpo.insertAdjacentHTML('afterbegin', '<div class="pt-av r" role="alert">Não foi cancelado. ' + esc(e.message) + '</div>'); window.scrollTo(0, 0); } } break;
       case 'denovo': x = D.pedidos.filter(function (y) { return y.uid === b.dataset.uid; })[0]; if (x) novoForm(x.tipo, x.dia < D.desde ? hoje() : x.dia, { tb: x.tipo === 'esqueci' ? x.tipo_batida : '', escolheu: true }); break;
       case 'refazer': x = minhas.filter(function (y) { return y.uid === b.dataset.uid; })[0]; if (!x) break;
@@ -1966,8 +1970,7 @@ try{
     }
   });
   M.corpo.addEventListener('change', async function (ev) {
-    if (pintando || !F || !na('pedir') || !/^pp/.test(ev.target.id)) return; var id = ev.target.id, f = F;
-    if (id === 'ppGal') { porFotos(f, Array.prototype.map.call(ev.target.files || [], function (a) { return function () { return doArquivo(a); }; })); return; }
+    if (pintando || !F || !na('pedir') || !/^pp/.test(ev.target.id) || ev.target.id === 'ppGal') return; var id = ev.target.id;
     var era = F.dia; ler(); F.erro = ''; aviso();
     if (id === 'ppDia') { if (F.dia_fim === era || F.dia_fim < F.dia) F.dia_fim = ''; /* o "Até" de um dia só acompanha o "De" */ if (!F.escolheu) F.tb = ''; F.bu = ''; form(); verDia(); }
     else if (id === 'ppTb') { F.escolheu = true; form(); } else if (id === 'ppMot') { F.mexeu = false; form(); } else acerta();                    // os outros não redesenham: o toque em Enviar que tirou o foco do campo não pode se perder
