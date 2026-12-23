@@ -1381,12 +1381,13 @@ try{
     if (P && P.hoje === hj && !P.dia_de_escala) h += '<div class="pt-av">' + (P.feriado ? 'Hoje é feriado (' + esc(P.feriado) + ').' : 'Hoje não é dia da sua escala.') + ' Se trabalhar, bata normalmente.</div>';
     if (lem) h += '<div class="pt-av r">' + lem + '</div>';
     if (window.PONTO.pedidos) h += window.PONTO.pedidos.linha();
+    if (window.PONTO.espelho) h += window.PONTO.espelho.linha();
     if (par.length) h += '<div class="pt-av r"><b>' + (par.length === 1 ? 'Uma batida foi recusada' : par.length + ' batidas foram recusadas') + ' pelo servidor</b> e não ' + (par.length === 1 ? 'conta' : 'contam') + ': ' +
       par.map(function (x) { return br(dia(new Date(x.toque + x.dif))) + ' às ' + hm(new Date(x.toque + x.dif)); }).join(', ') + '. ' + esc(par[0].motivo || '') + '<button type="button" class="pt-b" data-pt="denovo">Tentar de novo</button></div>';
     if (pen.length) h += '<div class="pt-av">' + (M.crachaOk(M.sessao()) || semRede() ? '⏳ ' + (pen.length === 1 ? 'Uma batida guardada' : pen.length + ' batidas guardadas') + ' neste celular. Sobe sozinha quando voltar o sinal e <b>vale a hora do toque</b>.'
       : '⏳ ' + (pen.length === 1 ? 'Uma batida espera' : pen.length + ' batidas esperam') + ' o seu PIN para subir.<button type="button" class="pt-b" data-pt="pin">Digitar o PIN e enviar</button>') + '</div>';
     if (semBanco && memoria.length) h += '<div class="pt-av r">Este celular não deixou guardar a batida. <b>Não feche esta página</b> até ela subir.</div>';
-    h += '<button type="button" class="pt-b p" data-pt="registrar">Registrar ponto</button><div class="pt-s pt-c" style="margin-top:8px">' + dica + '</div><div class="pt-at"><button type="button" class="pt-b" data-pt="comprovantes">Meus comprovantes</button>' + (window.PONTO.pedidos ? '<button type="button" class="pt-b" data-pp="abrir">Pedidos e ajustes</button>' : '<div class="z">Pedidos e ajustes<small>em breve</small></div>') + '</div></div>';
+    h += '<button type="button" class="pt-b p" data-pt="registrar">Registrar ponto</button><div class="pt-s pt-c" style="margin-top:8px">' + dica + '</div><div class="pt-at"><button type="button" class="pt-b" data-pt="comprovantes">Meus comprovantes</button>' + (window.PONTO.pedidos ? '<button type="button" class="pt-b" data-pp="abrir">Pedidos e ajustes</button>' : '<div class="z">Pedidos e ajustes<small>em breve</small></div>') + (window.PONTO.espelho ? window.PONTO.espelho.botao() : '') + '</div></div>';
     c.innerHTML = h;
   }
   function pintou() {
@@ -1637,7 +1638,7 @@ try{
 
   // ── a partida ──
   window.PONTO = { enviar: enviar, pdf: pdf, pedidos: null,                                             // x = as peças que o bloco dos pedidos usa
-    x: { esc: esc, br: br, el: el, rot: rot, ls: ls, meu: meu, guardaMeu: guardaMeu, agora: agora, dia: dia, semana: semana, novoUid: novoUid, semRede: semRede, Erro: Erro, rpc: rpc, filaOp: filaOp, subir: subir, camera: camera, abrir: abrir, pintarCartao: pintarCartao, tela: function () { return tela; } } };
+    x: { esc: esc, br: br, el: el, rot: rot, ls: ls, meu: meu, guardaMeu: guardaMeu, agora: agora, dia: dia, semana: semana, novoUid: novoUid, semRede: semRede, Erro: Erro, rpc: rpc, filaOp: filaOp, subir: subir, camera: camera, abrir: abrir, pintarCartao: pintarCartao, tela: function () { return tela; }, reler: function () { return dia_().catch(function () {}); } } };
   function tentar() { if (minhas.some(function (x) { return !x.parada; }) && !semRede() && M.crachaOk(M.sessao())) (window.PWAIT && PWAIT.silencioso ? PWAIT.silencioso(enviar) : enviar()); }
   window.addEventListener('online', function () { if (enviando) enviando.then(tentar); else tentar(); });   // o envio que estava no ar pode ter caído na queda
   document.addEventListener('visibilitychange', function () { if (!document.hidden) { tentar(); if (!tela) pintarCartao(); } });
@@ -1745,7 +1746,7 @@ try{
     })().catch(function () { return 'rede'; }).then(function (r) { enviando = null; refeito(); return r; });
     return enviando;
   }
-  function refeito() { if (na('pedidos')) lista(); else T.pintarCartao(); }
+  function refeito() { if (!na('pedidos')) T.pintarCartao(); else if (!(PONTO.espelho && PONTO.espelho.digitando())) lista(); }
 
   // ── ler do servidor (e mostrar a última leitura enquanto isso) ──
   var lendo = null;
@@ -1812,6 +1813,7 @@ try{
     var L = faltando(), P = (D && D.pedidos) || [], par = minhas.filter(function (x) { return x.parada; }), pen = minhas.length - par.length, y = window.scrollY, h = '';
     if (erro) h += '<div class="pt-av">' + (erro.tipo === 'pin' ? 'A sua sessão venceu.' + (D ? ' O que aparece é da última leitura.' : '') + '<button type="button" class="pt-b" data-pt="pin">Digitar o PIN</button>'
       : (D ? (erro.tipo === 'recusa' || /^O servidor/.test(erro.message) ? esc(erro.message) : 'Sem conexão.') + ' O que aparece é da última leitura.' : 'Não abriu agora. ' + esc(erro.message)) + ' <button type="button" class="pp-lk" data-pp="reler">Tentar de novo</button>') + '</div>';
+    if (PONTO.espelho) h += PONTO.espelho.lancadas();                                                    // a batida que o escritório lançou e espera resposta
     if (!D) { T.abrir('pedidos', 'Pedidos e ajustes', h + (erro ? '' : '<div class="pt-k"><div class="esq"></div><div class="esq"></div></div>') + (pen ? '<div class="pt-av">' + guardados(pen) + '</div>' : '') + par.map(naoAceito).join('')); return; }
     if (L.length) h += '<div class="pt-k"><div class="pp-t">Faltando batida · ' + (L.length === 1 ? '1 dia' : L.length + ' dias') + '</div>' + L.map(function (d) {
       var hs = valem(d.batidas), J = D.jornada || {};
@@ -1984,7 +1986,7 @@ try{
   setInterval(tentar, 30000);
   var off = false; try { off = localStorage.getItem('ponto_pedidos_off') === '1' || localStorage.getItem('ponto_off') === '1'; } catch (e) {}
   if (off) { lerFila().then(tentar); return; }
-  PONTO.pedidos = { linha: linha, enviar: enviar };
+  PONTO.pedidos = { linha: linha, enviar: enviar, lista: lista, reler: function () { return carregar(true); }, nomeTipo: nomeTipo, desde: function () { return D && D.desde; } };
   function chegou(d) {
     var f = (d && d.ficha) || {}; if (!f.bate_ponto || f.vinculo !== 'clt') return;
     fecharForm(); if (dono !== M.eu()) { D = null; dias = {}; lidoEm = 0; erro = null; tropeco = null; dono = M.eu(); }
@@ -1996,5 +1998,262 @@ try{
 })();
 </script>
 <!-- ████ FIM HUB VNOVO665 ████ -->
+
+<!-- ████ INICIO HUB VNOVO666 · 📅 MEU ESPELHO E BANCO DE HORAS (ProperCare-backlog#666, Minha área e ponto 4/6) ████ -->
+<style>
+.es-nav{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;font-size:17px}.es-nav .pt-b{width:48px;margin:0;padding:8px}
+.es-bk{display:flex;justify-content:space-between;align-items:baseline;gap:10px}.es-bk b{font-size:28px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.es-pos{color:#4ADE80!important}.es-neg{color:#FCA5A5!important}.es-ag{color:#FBBF24!important}
+.es-mi{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}.es-mi .pt-k{margin:0;padding:10px 12px}.es-mi b{font-size:18px;display:block;font-variant-numeric:tabular-nums}.es-mi small{color:var(--text-secondary);font-size:12px;display:block}
+.es-di{display:grid;grid-template-columns:46px 1fr auto;gap:6px;padding:9px 0;border-top:1px solid #2B3544;font-size:13.5px;font-variant-numeric:tabular-nums}.es-di>span{min-width:0}
+.es-di small{display:block;color:var(--text-secondary);font-size:12.5px;overflow-wrap:anywhere}.es-di .v{text-align:right;font-weight:700;white-space:nowrap}.es-di .v small{font-weight:400}
+.es-bt{display:inline-block;border:1px solid #EE7625;color:#FDBA74;background:none;border-radius:8px;padding:8px 12px;font:600 13px/1.3 inherit;font-family:inherit;margin:6px 6px 0 0;min-height:40px;cursor:pointer}
+.pt-av.es-ok{background:#052E16;border-color:#166534;color:#BBF7D0}
+.pt-at .es-ent{grid-column:1/-1;border-color:#EE7625}
+</style>
+<script>
+/* ESPELHO_FOLHA_V1 INICIO · os textos do dia e o PDF do espelho. O MESMO texto na minha.html (ProperHub) e na rh.html (ProperAdmin): mudou aqui, muda lá (ProperCare-backlog#666) */
+window.ESPELHO = window.ESPELHO || (function () {
+  'use strict';
+  var SEM = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'], MES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+  var AUS = { ferias: 'férias', recesso: 'recesso', folga: 'folga', atestado: 'atestado' }, COL = { entrada: 0, saida_almoco: 1, volta_almoco: 2, saida: 3 };
+  function z2(n) { return String(n).padStart(2, '0'); }
+  function hm(m) { m = Number(m) || 0; var a = Math.abs(m); return (m < 0 ? '−' : '') + z2(Math.floor(a / 60)) + ':' + z2(a % 60); }
+  function sal(m) { return m == null ? '—' : (m > 0 ? '+' : '') + hm(m); }
+  function br(iso) { return String(iso).slice(8, 10) + '/' + String(iso).slice(5, 7); }
+  function brA(iso) { return br(iso) + '/' + String(iso).slice(0, 4); }
+  function sem(iso) { return SEM[new Date(iso + 'T12:00:00Z').getUTCDay()]; }
+  function mes(m) { return MES[Number(m.slice(5, 7)) - 1] + ' de ' + m.slice(0, 4); }
+  function mesMais(m, n) { return new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1 + n, 1)).toISOString().slice(0, 7); }
+  function hotel(b) { return /hotel/.test(b.tipo || ''); }
+  function valem(d) { return (d.batidas || []).filter(function (b) { return b.conta && !hotel(b); }); }
+  function ausencia(a, sem) { return AUS[a.tipo] + (a.hora_ini ? ' ' + a.hora_ini + ' às ' + a.hora_fim : '') + (a.tipo === 'folga' ? (a.desconta ? (sem ? ' (a descontar)' : ' (banco)') : ' (empresa)') : a.tipo === 'atestado' ? ' (abonado)' : ''); }
+  // o que aconteceu no dia, em palavras. sem: a pessoa não tem banco · tol: diz também a diferença que ficou na tolerância (só no escritório)
+  function obs(d, sem_, tol) {
+    var L = [], s = d.sit, n = valem(d).length;
+    if (d.feriado) L.push('feriado: ' + d.feriado);
+    if (s === 'hoje') L.push('hoje, em andamento');
+    if (s === 'faltando') L.push('batida faltando');
+    if (s === 'falta' || s === 'ez_falta') L.push('falta');
+    if (s === 'justificada') L.push('falta justificada');
+    (d.aus || []).forEach(function (a) { L.push(ausencia(a, sem_)); });
+    if (s === 'fora' && n && d.saldo == null) L.push('trabalhou na ausência: o escritório decide');
+    if (d.extra) L.push('100%: ' + hm(d.extra));
+    if (s === 'ok' && !d.escala && n && !d.feriado) L.push((sem(d.dia) === 'sáb' ? 'sábado' : 'dia sem escala') + ': hora por hora');
+    if (d.almoco_curto) L.push('almoço de ' + d.almoco + ' min');
+    if (tol && d.dif) L.push('na tolerância (' + sal(d.dif) + ')');
+    if (d.venceu) L.push('venceu no banco: ' + hm(d.venceu));
+    return L;
+  }
+  function jornada(J) {
+    if (!J || !J.entrada) return ''; var D = (J.dias || []).map(function (x) { return SEM[Number(x) % 7]; }), seg = (J.dias || []).join('') === '12345';
+    return (seg ? 'seg a sex' : D.join(', ')) + ' · ' + J.entrada + ' às ' + J.saida + ' · ' + Math.floor(J.carga_min / 60) + 'h' + (J.carga_min % 60 ? z2(J.carga_min % 60) : '') + ' por dia · ' + (J.almoco_min % 60 ? J.almoco_min + ' min' : J.almoco_min / 60 + 'h') + ' de almoço';
+  }
+  function cnpj(c) { c = String(c || ''); return c.length === 14 ? c.replace(/(\d\d)(\d{3})(\d{3})(\d{4})(\d\d)/, '$1.$2.$3/$4-$5') : c || '—'; }
+  function cpf(c) { c = String(c || ''); return /^\d{11}$/.test(c) ? c.replace(/(\d{3})(\d{3})(\d{3})(\d\d)/, '$1.$2.$3-$4') : c || '—'; }
+  // as batidas nas 4 colunas: pelo tipo quando os tipos estão em ordem; senão (EzPoint, 2 entradas no dia), na ordem do relógio
+  function colunas(d) {
+    var L = valem(d), c = ['', '', '', ''], u = -1, ok = L.length <= 4 && L.every(function (b) { var k = COL[b.tipo], v = k > u; u = k; return v; });
+    L.forEach(function (b, i) { var k = ok ? COL[b.tipo] : i, t = b.h + (b.ajuste === 'incluida' ? '*' : '') + (b.offline ? '°' : ''); if (k < 4) c[k] = t; else c[3] += ' ' + t; });
+    if (L.length > 4) { c = L.slice(0, 3).map(function (b, i) { return c[i]; }).concat(['ver ao lado']); c.todas = L.map(function (b) { return b.h + (b.ajuste === 'incluida' ? '*' : '') + (b.offline ? '°' : ''); }).join(' '); }
+    return c;
+  }
+
+  // ── o PDF: escrito aqui, sem biblioteca (Helvetica, WinAnsi). As larguras são as da fonte, para alinhar à direita ──
+  var W1 = '278 278 355 556 556 889 667 191 333 333 389 584 278 333 278 278 556 556 556 556 556 556 556 556 556 556 278 278 584 584 584 556 1015 667 667 722 722 667 611 778 722 278 500 667 556 833 722 778 667 778 722 667 611 722 667 944 667 667 611 278 278 278 469 556 333 556 556 500 556 556 278 556 556 222 222 500 222 833 556 556 556 556 333 500 278 556 500 722 500 500 500 334 260 334 584'.split(' ').map(Number);
+  var W2 = '278 333 474 556 556 889 722 238 333 333 389 584 278 333 278 278 556 556 556 556 556 556 556 556 556 556 333 333 584 584 584 611 975 722 722 722 722 667 611 778 722 278 556 722 611 833 722 778 667 778 722 667 611 722 667 944 667 667 611 333 278 333 584 556 333 556 611 556 611 556 333 611 611 278 278 556 278 889 611 611 611 611 389 556 333 611 556 778 556 556 500 389 280 389 584'.split(' ').map(Number);
+  var FORA = { '−': '\x96', '–': '\x96', '—': '\x97', '…': '\x85', '“': '\x93', '”': '\x94', '’': '\x92' };
+  function win(s) { return String(s == null ? '' : s).replace(/[−–—…“”’]/g, function (c) { return FORA[c]; }).replace(/[^\x20-\x7e\x85\x92-\x94\x96\x97\xa0-\xff]/g, '?'); }
+  function larg(s, tam, n) { var t = 0, W = n ? W2 : W1; win(s).split('').forEach(function (c) { var k = c.charCodeAt(0); if (k > 126) { if (k === 0x96) { t += 556; return; } if (k === 0x97 || k === 0x85) { t += 1000; return; } if (k === 0xb0) { t += 400; return; } if (k === 0xb7) { t += 278; return; } k = c.normalize('NFD').charCodeAt(0); } t += W[k - 32] || 556; }); return t * tam / 1000; }
+  function linhas(s, tam, max, n) {                                                                    // quebra em linhas que cabem; palavra maior que a coluna é cortada em pedaços
+    var L = [], a = ''; String(s || '').split(' ').forEach(function (p) {
+      if (a && larg(a + ' ' + p, tam, n) > max) { L.push(a); a = p; } else a = a ? a + ' ' + p : p;
+      while (larg(a, tam, n) > max) { var k = a.length - 1; while (k > 1 && larg(a.slice(0, k), tam, n) > max) k--; L.push(a.slice(0, k)); a = a.slice(k); } });
+    if (a) L.push(a); return L;
+  }
+  var CINZA = '0.36 0.4 0.44', PRETO = '0.08 0.09 0.11', VERDE = '0.12 0.48 0.3', VERM = '0.71 0.14 0.09';
+  function pdf(j) {
+    var pg = [], c = '', y = 0, X0 = 36, X1 = 559, t = j.totais, B = j.banco, P = j.pessoa, E = j.empresa, atual = j.mes === String(j.hoje).slice(0, 7), ez = t.dias_ez > 0 && !t.dias_aqui;
+    function tx(s, x, yy, tam, o) { o = o || {}; var v = win(s).replace(/([\\()])/g, '\\$1'), xx = o.d ? x - larg(s, tam, o.n) : x; c += 'BT /' + (o.n ? 'F2' : 'F1') + ' ' + tam + ' Tf ' + (o.c || PRETO) + ' rg ' + xx.toFixed(2) + ' ' + yy.toFixed(2) + ' Td (' + v + ') Tj ET\n'; }
+    function ret(x, yy, w, h, cor, borda) { c += borda ? cor + ' RG 0.7 w ' + x + ' ' + yy.toFixed(2) + ' ' + w + ' ' + h + ' re S\n' : cor + ' rg ' + x + ' ' + yy.toFixed(2) + ' ' + w + ' ' + h.toFixed(2) + ' re f\n'; }
+    function traco(yy, a, b, cor, g) { c += cor + ' RG ' + g + ' w ' + a + ' ' + yy.toFixed(2) + ' m ' + b + ' ' + yy.toFixed(2) + ' l S\n'; }
+    function cor(v) { return v > 0 ? VERDE : v < 0 ? VERM : PRETO; }
+    function cab() { ret(X0, y - 14, X1 - X0, 14, '0.12 0.16 0.22'); [['Dia', 40], ['Entrada', 98], ['Almoço', 138], ['Volta', 178], ['Saída', 218], ['Feitas', 294, 1], ['Saldo', 341, 1], ['Banco', 390, 1], ['Observação', 398]].forEach(function (h) { tx(h[0], h[1], y - 10, 7.5, { n: 1, d: h[2], c: '1 1 1' }); }); y -= 14; }
+    function folha() { if (c) pg.push(c); c = ''; y = 806; }
+    folha();
+    tx(linhas(E.nome || 'Empresa', 12, 270, 1)[0], X0, y - 10, 12, { n: 1 }); tx('ESPELHO DE PONTO', X1, y - 6, 14, { n: 1, d: 1 }); tx(mes(j.mes) + (atual ? ' · até ' + br(j.hoje) : ''), X1, y - 19, 8.5, { d: 1 });
+    traco(y - 27, X0, X1, '0.93 0.46 0.15', 1.6); y -= 35;
+    [[X0, 'EMPRESA', E.nome || '—', ['CNPJ ' + cnpj(E.cnpj)].concat(linhas(E.endereco || '', 8, 240).slice(0, 2))], [301, 'FUNCIONÁRIO', P.nome, [(P.cargo ? P.cargo + ' · ' : '') + 'CPF ' + cpf(P.cpf)].concat(linhas(jornada(j.jornada), 8, 240).slice(0, 2))]].forEach(function (k) {
+      ret(k[0], y - 57, 258, 57, '0.82 0.84 0.87', 1); tx(k[1], k[0] + 7, y - 11, 6.5, { n: 1, c: CINZA }); tx(linhas(k[2], 10, 244, 1)[0], k[0] + 7, y - 23, 10, { n: 1 }); k[3].forEach(function (s, i) { tx(linhas(s, 8, 244)[0], k[0] + 7, y - 34 - i * 10, 8); }); });
+    y -= 64;
+    var fim = B ? B.fim : null, K = ez ? [['TRABALHADAS', hm(t.feitas)], ['BANCO NO MÊS, NO EZPOINT', sal(t.saldo), t.saldo], ['FALTAS', String(t.faltas)]]
+      : [['TRABALHADAS', hm(t.feitas)], ['PREVISTAS', hm(t.previstas)], ['SALDO DO MÊS', sal(t.saldo), t.saldo], ['BANCO', fim == null ? (B ? '—' : 'sem acordo') : sal(fim), fim], ['DOMINGO E FERIADO', hm(t.extra)], ['BATIDA FALTANDO', t.faltando + (t.faltando === 1 ? ' dia' : ' dias')]];
+    var w = (X1 - X0 - 7 * (K.length - 1)) / K.length; K.forEach(function (k, i) { var x = +(X0 + i * (w + 7)).toFixed(2); ret(x, y - 31, +w.toFixed(2), 31, '0.82 0.84 0.87', 1); tx(k[0], x + 6, y - 11, 6.2, { n: 1, c: CINZA }); tx(k[1], x + 6, y - 24, 10.5, { n: 1, c: cor(k[2] || 0) }); });
+    y -= 38; cab();
+    j.dias.forEach(function (d) {
+      if (d.sit === 'antes') return;
+      var co = colunas(d), n = valem(d).length, O = linhas((co.todas ? ['batidas ' + co.todas] : []).concat(obs(d, !B)).join('; '), 7.8, X1 - 402), h = Math.max(15.6, O.length * 9 + 6.6);
+      if (y - h < 40) { folha(); cab(); }
+      if (!n && !d.escala) ret(X0, y - h, X1 - X0, h, '0.95 0.95 0.96');
+      var b = y - 10.8; tx(br(d.dia), 40, b, 8.8, { n: 1 }); tx(sem(d.dia), 68, b, 8.8);
+      co.forEach(function (v, i) { tx(v, 98 + i * 40, b, v === 'ver ao lado' ? 6.5 : 8.8); });
+      if (n) tx(hm(d.feitas), 294, b, 8.8, { d: 1 });
+      if (d.saldo != null) tx(sal(d.saldo), 341, b, 8.8, { d: 1, n: 1, c: cor(d.saldo) });
+      if (d.banco != null) tx(sal(d.banco), 390, b, 8.8, { d: 1 });
+      O.forEach(function (s, i) { tx(s, 398, b - i * 9, 7.8); });
+      y -= h; traco(y, X0, X1, '0.88 0.9 0.92', 0.5);
+    });
+    var R = linhas('* incluída por ajuste · ° batida sem internet: vale a hora do toque · ' + (B ? 'Banco: acumulado até o fim do dia. ' : '') + (t.dias_ez ? 'As batidas e as contas dos dias do EzPoint são as de lá. ' : '') + 'Espelho para conferência; a assinatura vem com o fechamento do mês.', 7, X1 - X0);
+    if (y - 12 - R.length * 9 - 62 < 30) folha();
+    y -= 12; R.forEach(function (s) { tx(s, X0, y, 7, { c: CINZA }); y -= 9; });
+    y -= 34; traco(y, X0, 280, PRETO, 0.8); traco(y, 315, X1, PRETO, 0.8);
+    tx(linhas(P.nome, 8.5, 240)[0], X0, y - 11, 8.5); tx('Funcionário', X0, y - 21, 8, { c: CINZA }); tx(linhas(E.nome || '—', 8.5, 240)[0], 315, y - 11, 8.5); tx('Empresa', 315, y - 21, 8, { c: CINZA });
+    pg.push(c);
+    var o = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[' + pg.map(function (x, i) { return (5 + i * 2) + ' 0 R'; }).join(' ') + ']/Count ' + pg.length + '>>', '<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>', '<</Type/Font/Subtype/Type1/BaseFont/Helvetica-Bold/Encoding/WinAnsiEncoding>>'], s = '%PDF-1.4\n', pos = [];
+    pg.forEach(function (x, i) { if (pg.length > 1) x += 'BT /F1 7 Tf ' + CINZA + ' rg 500 20 Td (' + win('Folha ' + (i + 1) + ' de ' + pg.length) + ') Tj ET\n'; o.push('<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 3 0 R/F2 4 0 R>>>>/Contents ' + (6 + i * 2) + ' 0 R>>', '<</Length ' + x.length + '>>\nstream\n' + x + 'endstream'); });
+    o.forEach(function (x, i) { pos.push(s.length); s += (i + 1) + ' 0 obj\n' + x + '\nendobj\n'; });
+    var ini = s.length; s += 'xref\n0 ' + (o.length + 1) + '\n0000000000 65535 f \n' + pos.map(function (p) { return String(p).padStart(10, '0') + ' 00000 n \n'; }).join('') + 'trailer\n<</Size ' + (o.length + 1) + '/Root 1 0 R>>\nstartxref\n' + ini + '\n%%EOF';
+    return new Blob([Uint8Array.from(s, function (ch) { return ch.charCodeAt(0) & 255; })], { type: 'application/pdf' });
+  }
+  function arquivo(j) { return 'espelho_' + j.mes + '_' + String(j.pessoa.nome || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '') + '.pdf'; }
+  return { hm: hm, sal: sal, br: br, brA: brA, sem: sem, mes: mes, mesMais: mesMais, valem: valem, obs: obs, ausencia: ausencia, pdf: pdf, arquivo: arquivo };
+})();
+/* ESPELHO_FOLHA_V1 FIM */
+/* 📅 MEU ESPELHO E BANCO (ProperCare-backlog#666), igual à tela da Engetap. Bloco próprio: usa as peças do ponto (PONTO.x) e abre os formulários dos pedidos. SQL RH_ESPELHO ANTES. Zero GAS.
+   · As contas são todas do banco de dados: esta tela só mostra. O crachá diz de quem é o espelho; não há como pedir o de outra pessoa.
+   · A batida que o escritório lança só entra no ponto quando a pessoa confirma aqui.
+   Chave de volta: localStorage ponto_espelho_off = 1. */
+(function () {
+  'use strict';
+  var M = window.MINHA, T = window.PONTO && PONTO.x, E = window.ESPELHO; if (!T || !PONTO.pedidos || PONTO.espelho) return;
+  try { if (localStorage.getItem('ponto_espelho_off') === '1') return; } catch (e) {}
+  var esc = T.esc, hm = E.hm, sal = E.sal, br = E.br;
+  var R = null, lidoEm = 0, lendo = null, J = null, mes = '', voo = 0, dono = '', nao = 0, txt = '', falha = {}, indo = 0, disse = null;     // R = o resumo do cartão · J = o mês aberto
+  function na() { return T.tela() === 'espelho'; }
+  function atual() { return T.dia(T.agora()).slice(0, 7); }
+  function cor(v) { return v > 0 ? 'es-pos' : v < 0 ? 'es-neg' : ''; }
+  function esperando() { return (R && R.lancadas) || []; }
+
+  // ── no cartão da Minha área ──
+  function linha() {
+    var n = esperando().length;
+    return n ? '<div class="pt-av">O escritório lançou ' + (n === 1 ? '1 batida' : n + ' batidas') + ' para você confirmar. <button type="button" class="pp-lk" data-pp="abrir">Ver</button></div>' : '';
+  }
+  function botao() { return '<button type="button" class="pt-b es-ent" data-es="abrir">Meu espelho e banco' + (R && R.acordo && R.saldo != null ? ' &nbsp;<b class="' + cor(R.saldo) + '">' + sal(R.saldo) + '</b>' : '') + '</button>'; }
+  function resumo(ja) {
+    if (lendo && !ja) return lendo;
+    var de = M.eu(), q; q = lendo = T.rpc('rh_espelho_meu', { resumo: true }).then(function (j) { if (de !== M.eu() || lendo !== q) return; R = j; lidoEm = Date.now(); T.guardaMeu('ponto_espelho', { acordo: j.acordo, saldo: j.saldo, lancadas: j.lancadas }); }, function () {})
+      .then(function () { if (lendo === q) lendo = null; if (T.tela() === 'pedidos') { if (!digitando()) PONTO.pedidos.lista(); } else T.pintarCartao(); });
+    return q;
+  }
+
+  // ── a batida lançada pelo escritório, no alto dos Pedidos e ajustes ──
+  function digitando() { return !!(nao && document.activeElement && document.activeElement.id === 'esTxt'); }
+  function lancadas() {
+    return (disse && Date.now() - disse.em < 20000 ? '<div class="pt-av es-ok" role="status">' + disse.t + '</div>' : '') + esperando().map(function (x) {
+      var hs = E.valem(x).map(function (b) { return b.h; }).join(' · '), id = ' data-id="' + Number(x.id) + '"', d = indo ? ' disabled' : '';
+      return '<div class="pt-k" style="border-color:#F59E0B"><b>O escritório lançou uma batida para você</b><div class="pt-s" style="margin:6px 0">' + T.semana(x.dia) + ', ' + br(x.dia) + ' · <b style="color:var(--text-primary)">' + esc(T.rot(x.tipo_batida).toLowerCase()) + ' às ' + esc(x.hora) + '</b><br>Batidas do dia: ' + (esc(hs) || 'nenhuma') + '</div>“' + esc(x.texto) + '”' +
+        (falha[x.id] ? '<div class="pt-av r" role="alert">' + esc(falha[x.id]) + '</div>' : '') +
+        (nao === x.id ? '<div class="pt-s" style="margin-top:10px"><label for="esTxt">Escreva o que aconteceu. A batida não entra e o escritório recebe a sua resposta.</label></div><textarea id="esTxt" rows="3" maxlength="600">' + esc(txt) + '</textarea><button type="button" class="pt-b p" data-es="mandar"' + id + d + '>' + (indo === x.id ? 'Enviando…' : 'Enviar resposta') + '</button><button type="button" class="pt-b" data-es="desistir"' + d + '>Voltar</button>'
+          : '<div class="pt-s" style="margin-top:8px">Só entra no seu ponto se você confirmar.</div><button type="button" class="pt-b p" data-es="sim"' + id + d + '>' + (indo === x.id ? 'Enviando…' : 'Confirmar') + '</button><button type="button" class="pt-b" data-es="nao"' + id + d + '>Não foi assim</button>') + '</div>';
+    }).join('');
+  }
+  function listaP() { if (T.tela() === 'pedidos') PONTO.pedidos.lista(); }
+  async function responder(id, sim) {
+    if (indo) return; var x = esperando().filter(function (y) { return y.id === id; })[0]; if (!x) return;
+    if (!sim && txt.trim().length < 3) { falha[id] = 'Escreva o que aconteceu.'; listaP(); if (T.el('esTxt')) T.el('esTxt').focus(); return; }
+    indo = id; delete falha[id]; listaP();
+    try {
+      await T.rpc('rh_ponto_lancada_responder', sim ? { id: id, ok: true } : { id: id, ok: false, resposta: txt.trim() });
+      R.lancadas = esperando().filter(function (y) { return y.id !== id; }); nao = 0; txt = ''; J = null; indo = 0; T.guardaMeu('ponto_espelho', { acordo: R.acordo, saldo: R.saldo, lancadas: R.lancadas });
+      disse = { t: sim ? 'Confirmada: a batida entrou no seu ponto.' : 'Resposta enviada. A batida não entrou no seu ponto.', em: Date.now() }; listaP(); window.scrollTo(0, 0);
+      resumo(true); PONTO.pedidos.reler(); PONTO.x.reler();
+    } catch (e) {
+      indo = 0; falha[id] = e.tipo === 'pin' ? 'A sua sessão venceu: volte, digite o PIN e responda de novo.' : e.tipo === 'rede' ? 'Não foi enviado: ' + e.message + ' Tente de novo com internet.' : e.message; listaP();
+      if (e.tipo === 'recusa') resumo(true);                                                             // o escritório pode ter retirado a batida
+    }
+  }
+
+  // ── o espelho do mês ──
+  function nav() {
+    var pri = J ? J.primeiro_mes : '', b = function (m, s, r, off) { return '<button type="button" class="pt-b" aria-label="' + r + '" data-es="mes" data-mes="' + m + '"' + (off ? ' disabled' : '') + '>' + s + '</button>'; };
+    return '<div class="es-nav">' + b(E.mesMais(mes, -1), '‹', 'Mês anterior', pri && mes <= pri) + '<b>' + E.mes(mes) + '</b>' + b(E.mesMais(mes, 1), '›', 'Mês seguinte', mes >= atual()) + '</div>';
+  }
+  function mini(r, v, n, c) { return '<div class="pt-k"><span class="pt-s">' + r + '</span><b class="' + (c || '') + '">' + v + '</b>' + (n ? '<small>' + n + '</small>' : '') + '</div>'; }
+  function banco() {
+    var B = J.banco, ag = J.mes === J.hoje.slice(0, 7);
+    if (!B) return '<div class="pt-k"><b>Banco de horas</b><div class="pt-s" style="margin-top:6px">Você ainda não tem o acordo de banco de horas assinado. Sem ele, o que passar do horário é hora extra (50%) e o que faltar o escritório decide com você.</div></div>';
+    if (B.fim == null) return '<div class="pt-k"><b>Banco de horas</b><div class="pt-s" style="margin-top:6px">O seu acordo foi assinado em ' + E.brA(B.acordo) + ', depois deste mês.</div></div>';
+    var L = ag ? (B.a_vencer || []) : [], novo = B.acordo.slice(0, 7) === J.mes;
+    return '<div class="pt-k"><div class="es-bk"><span>' + (ag ? 'Seu banco hoje' : 'Banco no fim do mês') + '</span><b class="' + cor(B.fim) + '">' + sal(B.fim) + '</b></div><div class="pt-s">' + (ag ? 'Este já é o seu banco total. ' : '') +
+      (novo ? 'Começou com ' + sal(B.trazido) + ' em ' + br(B.acordo) + ', quando o acordo foi assinado.' : 'Começou o mês com ' + sal(B.inicio) + '. Acordo assinado em ' + E.brA(B.acordo) + '.') + '</div>' +
+      (B.venceu ? '<div class="pt-av">Venceram <b>' + hm(B.venceu) + '</b> neste mês: são pagas como hora extra (50%).</div>' : '') +
+      (L.length ? '<div class="pt-av">Vence em breve: ' + L.map(function (x) { return '<b>' + hm(x.min) + '</b> em ' + br(x.vence); }).join(', ') + '. As horas mais antigas saem primeiro quando você folga; o que vencer é pago como hora extra (50%).</div>' : '') + '</div>';
+  }
+  function dia(d, sem) {
+    var hs = E.valem(d).map(function (b) { return b.h; }).join(' · '), O = E.obs(d, sem), P = d.pedidos || [], L = d.lancadas || [], h = '', bt = '', q = P[P.length - 1];
+    var esp = P.some(function (x) { return x.situacao === 'aguardando'; }), lan = L.filter(function (x) { return x.situacao === 'aguardando'; })[0], pode = !PONTO.pedidos.desde() || d.dia >= PONTO.pedidos.desde();
+    if (d.sit === 'antes' || (d.sit === 'descanso' && !P.length && !L.length && !O.length)) return '';
+    P.forEach(function (x) {
+      if (x.situacao === 'aguardando') h += '<small class="es-ag">pedido aguardando: ' + esc(x.hora ? T.rot(x.tipo_batida).toLowerCase() + ' ' + x.hora : PONTO.pedidos.nomeTipo(x.tipo).toLowerCase()) + '</small>';
+      if (x.situacao === 'recusado' && x === q) h += '<small>' + (x.tipo === 'justificar' ? 'justificativa recusada' : x.tipo === 'atestado' ? 'atestado recusado' : 'pedido recusado') + '</small>';
+    });
+    if (lan) { h += '<small class="es-ag">o escritório lançou ' + esc(lan.hora) + ': confirme</small>'; bt = '<button type="button" class="es-bt" data-pp="abrir">Ver e responder</button>'; }
+    else if (pode && !esp && (d.sit === 'falta' || d.sit === 'faltando' || d.saldo < 0) && q && q.situacao === 'recusado') bt = '<button type="button" class="es-bt" data-pp="novo" data-tipo="' + esc(q.tipo) + '" data-dia="' + d.dia + '">Pedir de novo</button>';
+    else if (pode && !esp && (d.sit === 'falta' || d.sit === 'faltando')) bt = '<button type="button" class="es-bt" data-pp="novo" data-tipo="esqueci" data-dia="' + d.dia + '">Esqueci de bater</button>' + (d.sit === 'falta' ? '<button type="button" class="es-bt" data-pp="novo" data-tipo="justificar" data-dia="' + d.dia + '">Justificar ou atestado</button>' : '');
+    return '<div class="es-di" data-dia="' + d.dia + '"><span><b>' + d.dia.slice(8) + '</b> ' + E.sem(d.dia) + '</span><span>' + (esc(hs) || '—') + (O.length ? '<small>' + esc(O.join(' · ')) + '</small>' : '') + h + (bt ? '<div>' + bt + '</div>' : '') + '</span><span class="v ' + cor(d.saldo) + '">' + (d.sit === 'hoje' ? '' : sal(d.saldo)) + (d.banco != null ? '<small>banco ' + sal(d.banco) + '</small>' : '') + '</span></div>';
+  }
+  function pintar(erro) {
+    var h = nav(), y = window.scrollY, era = na(), t;
+    if (!J) h += erro ? '<div class="pt-av">' + (erro.tipo === 'pin' ? 'A sua sessão venceu.<button type="button" class="pt-b" data-pt="pin">Digitar o PIN</button>' : 'Não abriu agora. ' + (erro.tipo === 'recusa' ? '' : 'O espelho abre com internet. ') + esc(erro.message) + '<button type="button" class="pt-b" data-es="mes" data-mes="' + mes + '">Tentar de novo</button>') + '</div>' : '<div class="pt-k"><div class="esq"></div><div class="esq"></div></div>';
+    else {
+      t = J.totais; var ez = t.dias_ez > 0, so = ez && !t.dias_aqui, L = J.dias.slice().reverse().map(function (d) { return dia(d, !J.banco); }).join('');
+      if (ez) h += '<div class="pt-av">' + (so ? 'Este mês veio do EzPoint. É só para consulta: as contas são as de lá.' : 'Uma parte deste mês veio do EzPoint: nesses dias as contas são as de lá e não entram no banco daqui.') + '</div>';
+      if (so) h += '<div class="es-mi">' + mini('Trabalhadas', hm(t.feitas)) + mini('Banco no mês, no EzPoint', sal(t.saldo), 'o que entrou menos o que saiu', cor(t.saldo)) + '</div>';
+      else h += banco() + '<div class="es-mi">' + mini('Trabalhadas', hm(t.feitas)) + mini(J.mes === J.hoje.slice(0, 7) ? 'Previstas até hoje' : 'Previstas', hm(t.previstas), ez ? 'só dos dias daqui' : '') + mini('Horas do mês', sal(t.saldo), J.banco ? 'só informativo, não some ao banco' : 'só informativo', cor(t.saldo)) + mini('Domingo e feriado', hm(t.extra), 'pagas a 100%' + (J.banco ? ', fora do banco' : '')) + '</div>';
+      h += L || '<div class="pt-s pt-c" style="padding:14px 0">Nada neste mês.</div>';
+      if (L) h += '<div class="pt-av r" id="ptErro" role="alert" style="display:none"></div><button type="button" class="pt-b" data-es="pdf">Baixar em PDF</button>';
+    }
+    T.abrir('espelho', 'Meu espelho e banco', h); if (era) window.scrollTo(0, y);
+  }
+  function abrir(m) {
+    if (!m || m !== mes || !na()) { J = J && J.mes === (m || mes || atual()) ? J : null; if (na()) window.scrollTo(0, 0); }
+    mes = m || mes || atual(); pintar();
+    var meu = ++voo, de = M.eu(), pedi = mes;
+    return T.rpc('rh_espelho_meu', { mes: mes }).then(function (j) { if (meu !== voo || de !== M.eu()) return; J = j; if (R) { R.lancadas = j.lancadas; } if (na() && mes === pedi) pintar(); },
+      function (e) { if (meu !== voo || !na()) return; if (J) M.corpo.insertAdjacentHTML('afterbegin', '<div class="pt-av">' + (e.tipo === 'pin' ? 'A sua sessão venceu.' : 'Sem conexão.') + ' O que aparece é da última leitura.</div>'); else pintar(e); });
+  }
+  async function baixar() {
+    var b = E.pdf(J), n = E.arquivo(J), f;
+    try { f = new File([b], n, { type: 'application/pdf' }); if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f] }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+    var a = document.createElement('a'), u = URL.createObjectURL(b); a.href = u; a.download = n; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 30000);
+  }
+
+  M.corpo.addEventListener('click', function (ev) {
+    var b = ev.target.closest && ev.target.closest('[data-es]'); if (!b || b.disabled) return; var id = Number(b.dataset.id);
+    switch (b.dataset.es) {
+      case 'abrir': mes = atual(); abrir(mes); break;
+      case 'mes': abrir(b.dataset.mes); break;
+      case 'pdf': baixar(); break;
+      case 'sim': responder(id, true); break;
+      case 'nao': nao = id; txt = ''; falha = {}; listaP(); if (T.el('esTxt')) T.el('esTxt').focus(); break;
+      case 'desistir': nao = 0; txt = ''; falha = {}; listaP(); break;
+      case 'mandar': responder(id, false); break;
+    }
+  });
+  M.corpo.addEventListener('input', function (ev) { if (ev.target.id === 'esTxt') txt = ev.target.value; });
+
+  PONTO.espelho = { linha: linha, botao: botao, lancadas: lancadas, digitando: digitando };
+  function chegou(d) {
+    var f = (d && d.ficha) || {}; if (!f.bate_ponto || f.vinculo !== 'clt') return;
+    if (dono !== M.eu()) { R = null; J = null; lidoEm = 0; lendo = null; nao = 0; txt = ''; falha = {}; mes = ''; dono = M.eu(); }
+    if (!R) R = T.meu('ponto_espelho');
+    T.pintarCartao(); if (Date.now() - lidoEm > 60000 && !T.semRede() && M.crachaOk(M.sessao())) (window.PWAIT && PWAIT.silencioso ? PWAIT.silencioso(resumo) : resumo());
+  }
+  document.addEventListener('minha:pintou', function (ev) { chegou(ev.detail); });
+  if (M.d) chegou(M.d);
+})();
+</script>
+<!-- ████ FIM HUB VNOVO666 ████ -->
 </body>
 </html>
