@@ -1637,7 +1637,7 @@ try{
 
   // ── a partida ──
   window.PONTO = { enviar: enviar, pdf: pdf, pedidos: null,                                             // x = as peças que o bloco dos pedidos usa
-    x: { esc: esc, br: br, el: el, rot: rot, ls: ls, meu: meu, guardaMeu: guardaMeu, agora: agora, dia: dia, semana: semana, novoUid: novoUid, semRede: semRede, Erro: Erro, rpc: rpc, filaOp: filaOp, subir: subir, camera: camera, abrir: abrir, login: login, digitalAqui: digitalAqui, conferirDigital: conferirDigital, b64: b64, de64: de64, pintarCartao: pintarCartao, tela: function () { return tela; } } };
+    x: { esc: esc, br: br, el: el, rot: rot, ls: ls, meu: meu, guardaMeu: guardaMeu, agora: agora, dia: dia, semana: semana, novoUid: novoUid, semRede: semRede, Erro: Erro, rpc: rpc, filaOp: filaOp, subir: subir, camera: camera, abrir: abrir, login: login, digitalAqui: digitalAqui, b64: b64, de64: de64, pintarCartao: pintarCartao, tela: function () { return tela; } } };
   function tentar() { if (minhas.some(function (x) { return !x.parada; }) && !semRede() && M.crachaOk(M.sessao())) (window.PWAIT && PWAIT.silencioso ? PWAIT.silencioso(enviar) : enviar()); }
   window.addEventListener('online', function () { if (enviando) enviando.then(tentar); else tentar(); });   // o envio que estava no ar pode ter caído na queda
   document.addEventListener('visibilitychange', function () { if (!document.hidden) { tentar(); if (!tela) pintarCartao(); } });
@@ -2012,6 +2012,7 @@ try{
   function epi(i) { return esc(i.nome) + ' ×' + Number(i.quantidade); }
   function vale(x) { return x.estado === 'vencido' ? st('r', prazo(x.validade)) : x.estado === 'vencendo' ? st('a', prazo(x.validade)) : ''; }
   function sit(t) { return D.situacao.filter(function (x) { return x.tipo === t; }); }
+  function eSit(x) { return D.situacao.filter(function (y) { return y.tipo === 'epi' && y.item === x; })[0]; }
   function entrega(id) { return D.confirmar.filter(function (e) { return e.id === Number(id); })[0]; }
 
   // ── ler ──
@@ -2020,8 +2021,14 @@ try{
     return T.rpc('rh_seg_minha', {}).then(function (j) { if (meu !== voo) return; D = j; falhou = ''; reconferir(); chegou(); }, function (e) { if (meu !== voo) return; falhou = e.tipo === 'pin' ? 'pin' : e.message; chegou(); });
   }
   function chegou() { if (T.tela() === 'seguranca') { if (!F) pagina(); } else if (!T.tela()) inicio(); }
-  function reconferir() {                                                                              // a conferência da digital que não chegou à Edge: de novo, uma vez por visita
-    ((D.ficha && D.ficha.entregas) || []).forEach(function (e) { var a = e.assinatura; if (a && a.situacao === 'a_conferir' && !conferi[a.ref]) { conferi[a.ref] = 1; T.conferirDigital(a.ref); } });
+  // a digital só vale depois que o servidor confere a assinatura do aparelho. Responde ok · recusada · '' (não deu para saber)
+  async function conferir(ref) {
+    var c = new AbortController(), t = setTimeout(function () { c.abort(); }, 12000), j; conferi[ref] = 1;
+    try { j = await (await fetch(M.url + '/functions/v1/ponto', { method: 'POST', signal: c.signal, headers: { apikey: M.anon, Authorization: 'Bearer ' + M.sessao().supa_token, 'Content-Type': 'application/json' }, body: JSON.stringify({ ref: ref }) })).json(); } catch (e) {} finally { clearTimeout(t); }
+    return (j && (j.situacao === 'ok' || j.situacao === 'recusada') && j.situacao) || '';
+  }
+  function reconferir() {                                                                              // a conferência que não chegou ao servidor: de novo, uma vez por visita
+    D.confirmar.forEach(function (e) { var a = e.assinatura; if (e.situacao === 'conferindo' && a && !conferi[a.ref]) conferir(a.ref).then(function (s) { if (s) carregar(); }); });
   }
 
   // ── o cartão da Minha área ──
@@ -2030,7 +2037,7 @@ try{
     var c = el('psCartao'), g = M.corpo.querySelector('[data-parte="Segurança"]'), p = el('ptCartao') || M.corpo.querySelector('.eu'); if (!p) return;
     if (g) g.remove();
     if (!c) { c = document.createElement('div'); c.id = 'psCartao'; p.parentNode.insertBefore(c, p.nextSibling); }
-    var n = D.confirmar.filter(function (e) { return e.situacao === 'aguardando'; }).reduce(function (s, e) { return s + e.itens.length; }, 0), L = [];
+    var n = D.confirmar.filter(function (e) { return e.situacao === 'aguardando' || e.situacao === 'conferindo'; }).reduce(function (s, e) { return s + e.itens.length; }, 0), L = [];
     if (n) L.push(['', n === 1 ? '1 EPI espera a sua confirmação.' : n + ' EPIs esperam a sua confirmação.']);
     D.situacao.filter(function (x) { return x.estado === 'vencido' || x.estado === 'vencendo'; }).sort(function (a, b) { return a.validade < b.validade ? -1 : 1; }).forEach(function (x) { L.push([x.estado === 'vencido' ? ' r' : '', esc(x.nome) + ' ' + prazo(x.validade) + '.']); });
     var mais = L.length - 4;
@@ -2043,18 +2050,18 @@ try{
     var topo = window.scrollY, na = T.tela() === 'seguranca', h = '';
     if (falhou) h += '<div class="pt-av">' + (falhou === 'pin' ? 'A sua sessão venceu.<button type="button" class="pt-b" data-pt="pin">Digitar o PIN</button>' : 'Esta é a última leitura: ' + esc(falhou) + bt('reler', 'Tentar de novo')) + '</div>';
     if (D.confirmar.length) h += cartao('EPI para confirmar', D.confirmar.map(function (e) {
-      return '<div class="ps-i">' + e.itens.map(function (i) { return '<b>' + epi(i) + '</b><div class="pt-s">' + (i.tamanho ? 'tam. ' + esc(i.tamanho) + ' · ' : '') + 'CA ' + esc(i.ca) + ' · entregue em ' + T.br(e.data) + '</div>'; }).join('') + (e.situacao === 'nao_recebi' ? st('r', 'você avisou que não recebeu') + '<p class="pt-s">“' + esc(e.nao_recebi) + '”</p>' : '') +
-        '<div class="pt-s">Confirmando, você declara que recebeu o EPI e a orientação de uso.</div>' + bt('recebi', 'Recebi: digital ou PIN', 1, e.id) + (e.situacao === 'nao_recebi' ? '' : bt('nao', 'Não recebi', 0, e.id)) + '</div>'; }).join(''));
+      return '<div class="ps-i">' + e.itens.map(function (i) { return '<b>' + epi(i) + '</b><div class="pt-s">' + (i.tamanho ? 'tam. ' + esc(i.tamanho) + ' · ' : '') + 'CA ' + esc(i.ca) + ' · entregue em ' + T.br(e.data) + '</div>'; }).join('') + (e.situacao === 'nao_recebi' ? st('r', 'você avisou que não recebeu') + '<p class="pt-s">“' + esc(e.nao_recebi) + '”</p>' : e.situacao === 'conferindo' ? st('a', 'a sua digital ainda não foi conferida') : '') +
+        '<div class="pt-s">Confirmando, você declara que recebeu o EPI e a orientação de uso.</div>' + bt('recebi', e.situacao === 'conferindo' ? 'Confirmar com o PIN' : 'Recebi: digital ou PIN', 1, e.id) + (e.situacao === 'nao_recebi' ? '' : bt('nao', 'Não recebi', 0, e.id)) + '</div>'; }).join(''));
     h += '<button type="button" class="pt-b p" style="margin:0 0 14px" data-ps="pedir">Pedir EPI</button>';
     if (D.pedidos.length) h += cartao('Meus pedidos', D.pedidos.map(function (x) {
       var s = x.situacao === 'aguardando' ? st('a', 'aguardando o escritório') : x.situacao === 'recusado' ? st('r', 'recusado') : x.situacao === 'cancelado' ? st('', 'cancelado por você') : x.entrega === 'assinada' ? st('o', 'entregue e confirmado') : x.entrega === 'cancelada' ? st('', 'entrega cancelada pelo RH') : st('a', 'entregue, falta você confirmar');
       return linha(esc(x.epi) + (x.tamanho ? ' (' + esc(x.tamanho) + ')' : ''), esc(x.motivo.toLowerCase()) + ' · pedido em ' + quando(x.pedido_em), s, (x.texto ? '<p class="pt-s">“' + esc(x.texto) + '”</p>' : '') + (x.resposta ? '<p>Resposta: ' + esc(x.resposta) + '</p>' : '') +
         (x.situacao !== 'aguardando' ? '' : conf === x.id ? '<div class="pt-s" style="margin-top:8px">Cancelar este pedido?</div><div class="pt-at">' + bt('cancela', 'Sim, cancelar', 0, x.id) + bt('fica', 'Não') + '</div>' : lk('cancelar', 'Cancelar o pedido', x.id))).replace('class="ps-i"', 'class="ps-i"' + (novo === x.id ? ' id="psNovo" style="outline:2px solid #F59E0B;outline-offset:2px;border-radius:8px"' : '')); }).join(''));
     var vistos = {}, C = []; ((D.ficha && D.ficha.entregas) || []).slice().reverse().forEach(function (e) { e.itens.forEach(function (i) { if (i.devolvido_em || vistos[i.item]) return; vistos[i.item] = 1; C.push([e, i]); }); });
-    h += cartao('Comigo', (C.map(function (x) { var s = sit('epi').filter(function (y) { return y.nome === x[1].nome && y.data === x[0].data; })[0]; return linha(esc(x[1].nome), (x[1].tamanho ? 'tam. ' + esc(x[1].tamanho) + ' · ' : '') + 'recebido em ' + data(x[0].data), s ? vale(s) : ''); }).join('') || '<div class="pt-s">Nenhum EPI confirmado por você até agora.</div>') + (((D.ficha && D.ficha.entregas) || []).length ? lk('ficha', 'Minha ficha de EPI (PDF)') : ''));
+    h += cartao('Comigo', (C.map(function (x) { var s = eSit(x[1].item); if (s && s.data !== x[0].data) s = null; return linha(esc(x[1].nome), (x[1].tamanho ? 'tam. ' + esc(x[1].tamanho) + ' · ' : '') + 'recebido em ' + data(x[0].data), s ? vale(s) : ''); }).join('') || '<div class="pt-s">Nenhum EPI confirmado por você até agora.</div>') + (((D.ficha && D.ficha.entregas) || []).length ? lk('ficha', 'Minha ficha de EPI (PDF)') : ''));
     var R = sit('treino'); if (R.length) h += cartao('Treinamentos de segurança (NR)', R.map(function (x) {
       return x.estado === 'sem' ? linha(esc(x.nome), 'previsto para a sua função', st('a', 'ainda sem registro')) : linha(esc(x.nome), 'feito em ' + data(x.data) + (x.validade ? ' · validade ' + data(x.validade) : ''), vale(x) || st('', 'feito'), x.arquivo ? lk('certificado', 'Abrir o certificado', x.arquivo) : ''); }).join(''));
-    var A = sit('aso')[0]; if (A) h += cartao('ASO', (A.estado === 'sem' ? linha('Exame de saúde ocupacional', 'o RH ainda não registrou', st('a', 'ainda sem registro')) : linha('Exame de ' + data(A.data) + ': ' + esc(A.resultado), 'validade ' + data(A.validade), vale(A) || st('o', 'em dia'))) + '<div class="pt-s">Só você e o RH veem.</div>');
+    var A = sit('aso')[0]; if (A) h += cartao('ASO', (A.estado === 'sem' ? linha('Exame de saúde ocupacional', 'o RH ainda não registrou', st('a', 'ainda sem registro')) : linha('Exame de ' + data(A.data) + ': ' + esc(A.resultado), 'validade ' + data(A.validade), A.estado === 'inapto' ? st('r', 'fale com o RH') : vale(A) || st('o', 'em dia'))) + '<div class="pt-s">Só você e o RH veem.</div>');
     T.abrir('seguranca', 'Segurança', h); if (na) window.scrollTo(0, topo);
     var d = el('psNovo'); if (d) { d.scrollIntoView({ block: 'center' }); novo = 0; }
   }
@@ -2096,14 +2103,18 @@ try{
     var e = F.e, ref = F.ref, f = F, r = await mandar('rh_seg_confirmar', { entrega: e.id, ref: ref, metodo: metodo, digital: digital || undefined, aparelho: String(navigator.userAgent || '').slice(0, 80) });
     if (!r || F !== f) return;
     if (r.ok === false) { telaConfirmar(e, true); erro(r.erro); return; }
-    if (metodo === 'digital' && r.entrega.assinatura && r.entrega.assinatura.situacao === 'a_conferir') { conferi[ref] = 1; T.conferirDigital(ref); }
+    if (r.entrega.situacao === 'conferindo') {
+      trava(true); erro(''); var ok = await conferir(ref); trava(false); carregar(); if (F !== f) return;
+      if (ok !== 'ok') { telaConfirmar(e, true); erro(ok ? 'A digital não confere. Use o PIN.' : 'Não deu para conferir a digital agora. Use o PIN.'); return; }
+      r.entrega.situacao = 'assinada'; r.entrega.assinatura.situacao = 'ok';
+    }
     D.confirmar = D.confirmar.filter(function (x) { return x.id !== e.id; }); D.ficha.entregas = D.ficha.entregas.concat([r.entrega]); feito();
   }
   async function pinOk() {
     var c = el('psPin'), v = c.value.trim(), f = F; if (!v) { erro('Digite o seu PIN.'); c.focus(); return; } if (indo) return;
     trava(true); erro('');
     try { await T.login(v); pinEm = Date.now(); } catch (e) { trava(false); if (F !== f) return; if (e.tipo !== 'rede') c.value = ''; erro(e.message); c.focus(); return; }
-    trava(false); if (F === f) assina('pin');
+    trava(false); if (F === f) { F.ref = T.novoUid('ep'); assina('pin'); }
   }
   async function digital() {
     var d = T.digitalAqui(), f = F, e = F.e, a; if (indo) return; trava(true); erro(''); F.ref = T.novoUid('ep');
@@ -2113,7 +2124,7 @@ try{
     } catch (x) { trava(false); if (F === f) { telaConfirmar(e, true); erro('A digital não foi lida. Use o PIN.'); } return; }
     trava(false); if (F === f) assina('digital', { credencial: d.credencial, auth: T.b64(a.response.authenticatorData), cliente: T.b64(a.response.clientDataJSON), assinatura: T.b64(a.response.signature) });
   }
-  function recebi(e) { F = { t: 'conf', e: e, ref: T.novoUid('ep') }; if (Date.now() - pinEm < 5 * 6e4 && M.crachaOk(M.sessao())) return assina('pin'); telaConfirmar(e, !T.digitalAqui()); }
+  function recebi(e) { F = { t: 'conf', e: e, ref: T.novoUid('ep') }; if (Date.now() - pinEm < 5 * 6e4 && M.crachaOk(M.sessao())) return assina('pin'); telaConfirmar(e, e.situacao === 'conferindo' || !T.digitalAqui()); }
 
   // ── arquivos ──
   async function baixar(b, n) {
@@ -2185,7 +2196,7 @@ try{
       '- Estou ciente de que, se o EPI for danificado ou perdido por mau uso ou negligência, a empresa fornece outro e pode cobrar o valor, na forma do art. 462 da CLT.'].forEach(function (p) { quebra(p, 108).forEach(function (s) { tx(40, s, 9); y -= 12; }); y -= 2; });
     y -= 8; tabela();
     (f.entregas || []).forEach(function (g) {
-      var a = g.assinatura || {}, ass = (a.metodo === 'digital' ? 'Digital' : 'PIN') + ' ' + dh(a.em) + (a.situacao === 'a_conferir' ? ' (conferindo)' : '');
+      var a = g.assinatura || {}, ass = (a.metodo === 'digital' ? 'Digital' : 'PIN') + ' ' + dh(a.em);
       (g.itens || []).forEach(function (i) { linha([br(g.data), i.nome + (i.tamanho ? ' (tam. ' + i.tamanho + ')' : '') + (i.quantidade > 1 ? ' x' + i.quantidade : ''), i.ca, i.devolvido_em ? br(i.devolvido_em) + ' ' + (i.devolvido_motivo || '') : '-', ass, g.visto]); });
     });
     if (!(f.entregas || []).length) { y -= 16; tx(40, 'Sem entrega confirmada até agora.', 9); }
