@@ -1477,6 +1477,7 @@ try{
   }
 
   // ── confirmar que é a pessoa ──
+  window.PONTO_X = { rpc: rpc, comPrazo: comPrazo, Erro: Erro, semRede: semRede, meu: meu, guardaMeu: guardaMeu, login: login, digitalAqui: digitalAqui, conferirDigital: conferirDigital, b64: b64, de64: de64, abrir: abrir, sair: sair };   // HUB VNOVO821: os Documentos usam (vale mesmo com ponto_off)
   function digitalAqui() { var d = meu('ponto_digital'); return d && window.PublicKeyCredential ? d : null; }
   function confirmar() {
     if (pinHa() < 5 * 6e4 && M.crachaOk(M.sessao())) return gravar('pin');
@@ -1660,5 +1661,185 @@ try{
 })();
 </script>
 <!-- ████ FIM HUB VNOVO664 ████ -->
+
+<!-- ████ INICIO HUB VNOVO821 · 🗂 OS MEUS DOCUMENTOS (ProperCare-backlog#821, Minha área e ponto 6) ████ -->
+<style>
+.dc-p{border-color:#D97706}.dc-p>b:first-child{color:#FBBF24;font-size:13.5px;display:block;margin-bottom:4px}.dc-t{font-size:18px;font-weight:700;line-height:1.3}
+.pt-b.dc-n{border-color:#991B1B;color:#FCA5A5}.dc-h{font-size:14px;color:var(--text-secondary);margin:16px 0 8px}
+.dc-s{border-radius:20px;padding:2px 9px;font-size:12px;font-weight:700;white-space:nowrap;background:#052E16;color:#86EFAC}.dc-s.z{background:#374151;color:#D1D5DB}
+.pt-av.dc-ok{background:#052E16;border-color:#166534;color:#BBF7D0}
+.dc-f{background:#fff;color:#374151;border-radius:8px;overflow:auto;min-height:200px;-webkit-overflow-scrolling:touch}.dc-f canvas{display:block;width:100%;height:auto}.dc-f.g canvas{width:1000px;max-width:none}
+.dc-c{background:#fff;color:#1E3A5F;border-radius:8px;padding:10px 12px;font-size:13.5px;margin-top:6px}.dc-c b{display:block}
+.parte.dc-on{opacity:1;border-style:solid;cursor:pointer}.parte.dc-on small.p{color:#FBBF24}
+</style>
+<script>
+/* 🗂 DOCUMENTOS (ProperCare-backlog#821): o holerite que o RH liberou. Abrir, assinar com a digital ou o PIN, baixar, ou dizer que não é seu.
+   SQL RH_DOCUMENTO ANTES. Zero GAS. Usa do bloco do ponto (window.PONTO_X) a rede, o login por PIN e a digital.
+   · Só vem o que é da pessoa do crachá: quem decide é o banco. Cada "abrir" e "baixar" fica registrado, e só então o arquivo vem.
+   · O PDF não fica guardado no celular; a lista (mês e situação, sem valores) fica, para a tela abrir sem sinal.
+   Chave de volta: localStorage docs_off = 1. */
+(function () {
+  'use strict';
+  var M = window.MINHA, X = window.PONTO_X; if (!M || !X || window.DOCS) return;
+  try { if (localStorage.getItem('docs_off') === '1') return; } catch (e) {}
+  window.DOCS = { v: 1 };
+  var MES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  var D = null, onde = '', atual = null, voo = 0, feito = '';                                         // onde: '' (fora) · lista · ver · assinar · naoe · pin
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function el(id) { return document.getElementById(id); }
+  function mes(m) { return MES[Number(m.slice(5)) - 1] + '/' + m.slice(0, 4); }
+  function dia(iso) { return iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4); }
+  function quando(ts) { return new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(ts)).replace(',', ''); }
+  function titulo(d, quem) { var q = quem ? ' de ' + quem + ',' : ''; return (d.subtipo === 'mensal' ? 'Holerite' + (q || ' de') : d.subtipo === 'ferias' ? 'Holerite de férias' + (q || ',') : d.subtipo === 'decimo' ? 'Holerite do 13º' + (q || ',') : 'Holerite' + (d.referencia ? ' (' + d.referencia + ')' : '') + (q || ',')) + ' ' + mes(d.mes) + (d.versao > 1 ? ' (versão ' + Number(d.versao) + ')' : ''); }
+  function pend() { return ((D && D.docs) || []).filter(function (d) { return d.situacao === 'liberado'; }); }
+  function achar(u) { return ((D && D.docs) || []).filter(function (d) { return d.uid === u; })[0]; }
+  function lib() {
+    if (window.HOLERITE) return Promise.resolve(window.HOLERITE);
+    return new Promise(function (ok, no) { var s = document.createElement('script'); s.src = 'lib/holerite.js'; s.charset = 'utf-8'; s.onload = function () { ok(window.HOLERITE); }; s.onerror = function () { s.remove(); no(X.Erro('rede', 'O leitor de PDF não abriu. Confira a internet e tente de novo.')); }; document.head.appendChild(s); });
+  }
+  function abrir(nome, tit, html) { onde = nome; X.abrir('doc_' + nome, tit, html); }
+  function sair() { onde = ''; feito = ''; atual = null; X.sair(); }
+  var ERRO = '<div class="pt-av r" id="dcErro" role="alert" style="display:none"></div>';
+  function aviso(t) { var a = el('dcErro'); if (a) { a.textContent = t; a.style.display = t ? '' : 'none'; } }
+  function bt(k, rot, u, cls, dis) { return '<button type="button" class="pt-b' + (cls ? ' ' + cls : '') + '" data-dc="' + k + '"' + (u ? ' data-u="' + esc(u) + '"' : '') + (dis ? ' disabled' : '') + '>' + rot + '</button>'; }
+
+  async function carregar() {
+    var meu = ++voo, eu = M.eu(), j = await X.rpc('rh_meus_docs', {}); if (meu !== voo || eu !== M.eu()) return;
+    D = j; X.guardaMeu('docs_lista', { nome: j.nome, docs: j.docs }); if (!onde) cartao(); else if (onde === 'lista') lista();
+  }
+
+  // ── na Minha área: o aviso e o quadrinho ──
+  function cartao() {
+    var t = M.corpo.querySelector('[data-parte="Documentos"]'), n = pend().length, a = el('dcCartao'); if (a) a.remove(); if (!D || onde) return;
+    if (t) { t.classList.add('dc-on'); t.setAttribute('role', 'button'); t.tabIndex = 0; t.setAttribute('data-dc', 'lista'); var s = t.querySelector('small'); s.textContent = n ? n + ' para assinar' : D.docs.length ? 'ver' : 'nenhum ainda'; s.className = n ? 'p' : ''; }
+    if (!n) return;
+    a = document.createElement('div'); a.id = 'dcCartao'; a.className = 'pt-k dc-p';
+    a.innerHTML = '<b>Documento para assinar</b><div>' + (n === 1 ? 'Um holerite espera a sua assinatura.' : n + ' holerites esperam a sua assinatura.') + '</div>' + bt('lista', 'Abrir e assinar', '', 'p');
+    M.corpo.insertBefore(a, M.corpo.firstChild);
+  }
+
+  // ── a lista ──
+  function lista() {
+    var P = pend(), O = D.docs.filter(function (d) { return d.situacao !== 'liberado'; }), off = X.semRede(), quem = String(D.nome || '').trim().split(/\s+/)[0], h = '';
+    if (feito) h += '<div class="pt-av dc-ok" role="status">' + feito + '</div>';
+    if (off) h += '<div class="pt-av" role="status">Sem internet. Para abrir ou assinar um documento é preciso sinal.</div>';
+    h += ERRO + P.map(function (d) {
+      return '<div class="pt-k dc-p" data-doc="' + esc(d.uid) + '"><b>Holerite: assinar</b><div class="dc-t">' + esc(titulo(d, quem)) + '</div><div class="pt-s" style="margin-top:4px">' + (d.prazo ? (D.hoje && d.prazo < D.hoje ? 'O prazo era ' + dia(d.prazo) + '. Ainda dá para assinar.' : 'Assine até ' + dia(d.prazo) + '.') : '') + '</div>' +
+        bt('ver', 'Abrir o holerite', d.uid, '', off) + '<div class="pt-s" style="margin-top:10px">Se tiver dúvida sobre os valores, fale com o administrativo antes de assinar.</div>' + bt('assinar', 'Assinar', d.uid, 'p', off) + bt('naoe', 'Não é meu holerite', d.uid, 'dc-n', off) + '</div>'; }).join('');
+    if (O.length) h += '<div class="dc-h">Assinados e anteriores</div>' + O.map(function (d) {
+      var a = d.assinatura, re = d.situacao === 'reaberto';
+      return '<div class="pt-k" data-doc="' + esc(d.uid) + '"><div class="pt-l"><b>' + esc(titulo(d)) + '</b><span class="dc-s' + (re ? ' z' : '') + '">' + (re ? 'cancelado' : 'assinado') + '</span></div><div class="pt-s" style="margin-top:3px">' +
+        (re ? 'O escritório cancelou esta versão. A corrigida aparece aqui quando for liberada.' : a ? 'Assinado por você em ' + quando(a.em) + (a.metodo === 'pin' ? ', com o PIN' : ', com a digital') : '') + '</div>' +
+        (re ? '' : '<div class="pt-at">' + bt('ver', 'Ver', d.uid, '', off) + bt('baixar', 'Baixar', d.uid, '', off) + '</div>') + '</div>'; }).join('');
+    if (!D.docs.length) h += '<div class="pt-k pt-s pt-c">Nenhum documento ainda. Quando o escritório liberar um holerite, ele aparece aqui.</div>';
+    abrir('lista', 'Documentos', h);
+  }
+  async function verLista() {
+    if (D) lista(); else abrir('lista', 'Documentos', '<div class="pt-k"><div class="esq"></div><div class="esq"></div></div>');
+    try { await carregar(); } catch (e) { if (onde !== 'lista') return; if (e.tipo === 'pin') telaPin(verLista); else if (D) { if (!X.semRede()) aviso('Não deu para atualizar a lista agora. ' + e.message); } else abrir('lista', 'Documentos', '<div class="aviso"><b>Não abriu agora</b>' + esc(e.message) + '</div>' + bt('lista', 'Tentar de novo', '', 'p')); }
+  }
+
+  // ── o PDF ──
+  async function pegar(u, acao) {
+    var L = await lib(), j = await X.rpc('rh_doc_abrir', { uid: u, acao: acao, aparelho: L.aparelho() }), r;
+    try { r = await X.comPrazo(M.url + '/storage/v1/object/authenticated/rh-documentos/' + j.caminho, { headers: { apikey: M.anon, Authorization: 'Bearer ' + M.sessao().supa_token }, cache: 'no-store' }, 40000); } catch (e) { throw X.Erro('rede', 'Sem conexão: o PDF não abriu.'); }
+    if (!r.ok) throw X.Erro('rede', 'O PDF não abriu (' + r.status + '). Tente de novo.');
+    var b = new Uint8Array(await r.arrayBuffer()); if (await L.hash(b) !== j.hash) throw X.Erro('recusa', 'O arquivo não confere com o que o escritório liberou. Não assine: avise o administrativo.');
+    return { j: j, L: L, b: j.assinatura ? await L.carimbar(b, j.assinatura) : b };
+  }
+  function falhou(e, volta) { if (e.tipo === 'pin') telaPin(volta); else aviso(e.message || 'Não deu certo. Tente de novo.'); }
+  async function ver(u) {
+    var d = achar(u); if (!d) return lista(); var eu = atual = { u: u };
+    abrir('ver', titulo(d), '<div class="dc-f" id="dcFolha"><div class="pt-c" style="padding:80px 12px" role="status">Abrindo o PDF…</div></div>' + ERRO + '<div id="dcCar"></div><div class="pt-at">' + bt('ampliar', 'Ampliar', '', '', true) + bt('baixar', 'Baixar', u, '', true) + '</div>');
+    try {
+      var g = await pegar(u, 'ver'), c = await g.L.pintar(g.b, 1000); if (onde !== 'ver' || atual !== eu) return;
+      c.setAttribute('role', 'img'); c.setAttribute('aria-label', titulo(d)); el('dcFolha').innerHTML = ''; el('dcFolha').appendChild(c);
+      M.corpo.querySelectorAll('.pt-at [disabled]').forEach(function (b) { b.disabled = false; });
+      if (g.j.assinatura) { var z = g.L.dizeres(g.j.assinatura); el('dcCar').innerHTML = '<div class="pt-s" style="margin-top:12px">Na lateral das duas vias, no lugar da assinatura:</div><div class="dc-c"><b>' + esc(z[0]) + '</b>' + esc(z[1]) + '</div>'; }
+    } catch (e) { if (onde !== 'ver' || atual !== eu) return; el('dcFolha').innerHTML = '<div class="pt-c" style="padding:80px 12px">O PDF não abriu.</div>'; falhou(e, function () { ver(u); }); }
+  }
+  async function baixar(b, u) {
+    var rot = b.textContent, tela = onde; b.disabled = true; b.textContent = 'Baixando…'; aviso('');
+    try {
+      var g = await pegar(u, 'baixar'), n = 'holerite_' + g.j.mes + (g.j.subtipo === 'mensal' ? '' : '_' + g.j.subtipo) + (g.j.assinatura ? '_assinado' : '') + '.pdf', k = new Blob([g.b], { type: 'application/pdf' }), f = null;
+      try { f = new File([k], n, { type: 'application/pdf' }); if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f] }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+      var a = document.createElement('a'), l = URL.createObjectURL(k); a.href = l; a.download = n; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(l); }, 30000);
+    } catch (e) { if (onde === tela) falhou(e, function () { verLista(); }); } finally { b.disabled = false; b.textContent = rot; }
+  }
+
+  // ── assinar ──
+  function telaAssinar(u, pin, erro) {
+    var d = achar(u); if (!d) return lista(); var dig = X.digitalAqui(); pin = pin || !dig; atual = { u: u };
+    abrir('assinar', 'Assinar o holerite', '<div class="pt-k"><b>' + esc(titulo(d)) + '</b><div class="pt-s">Você confirma que recebeu este documento.</div></div><div class="pt-c" style="margin:18px 0 4px"><b style="font-size:18px">Confirme que é você</b></div>' + ERRO +
+      (pin ? '<input class="pt-in pin" id="dcPin" type="text" inputmode="numeric" autocomplete="off" maxlength="12" aria-label="PIN do ProperHub" placeholder="PIN">' + bt('pinok', 'Assinar com o PIN', u, 'p') + (dig ? bt('digital', 'Usar a digital', u) : '') : bt('digital', 'Usar a digital', u, 'p') + bt('usarpin', 'Digitar o PIN', u)));
+    if (erro) aviso(erro); if (pin) el('dcPin').focus();
+  }
+  async function gravar(u, metodo, digital) {
+    var d = achar(u), eu = atual, L, j;
+    try { L = await lib(); j = await X.rpc('rh_doc_assinar', { uid: u, hash: d.hash, metodo: metodo, aparelho: L.aparelho(), digital: digital }); }
+    catch (e) {                                                                                       // a resposta pode ter se perdido depois de gravada: quem diz é o banco
+      if (e.tipo !== 'pin') { try { D = await X.rpc('rh_meus_docs', {}); } catch (x) {} }
+      var a = achar(u); if (!(a && a.situacao === 'assinado')) { if (atual !== eu) return; if (!a) { feito = ''; lista(); aviso(e.message); return; } return telaAssinar(u, true, e.tipo === 'pin' ? 'Digite o seu PIN para assinar.' : e.message); }
+      j = { ok: true, assinatura: a.assinatura };
+    }
+    if (!j.ok) { if (atual === eu) telaAssinar(u, true, j.motivo === 'pin' ? 'Digite o seu PIN para assinar.' : (j.erro || 'A digital não serviu. Use o PIN.')); return; }
+    if (j.ref && j.assinatura && j.assinatura.situacao === 'a_conferir') { X.conferirDigital(j.ref); setTimeout(function () { if (onde === 'lista' || !onde) carregar().catch(function () {}); }, 5000); }
+    d = achar(u); d.situacao = 'assinado'; d.assinatura = j.assinatura; if (atual !== eu && onde) return; feito = 'Assinado. Obrigado!'; verLista();
+  }
+  async function pinOk(b, u) {
+    var c = el('dcPin'), v = (c.value || '').trim(), eu = atual; if (!v) { aviso('Digite o seu PIN.'); c.focus(); return; } b.disabled = true; aviso('');
+    try { await X.login(v); } catch (e) { b.disabled = false; if (atual !== eu) return; if (e.tipo !== 'rede') c.value = ''; aviso(e.message); c.focus(); return; }
+    if (atual !== eu) return; if (u) gravar(u, 'pin'); else { var f = eu.depois; atual = null; f(); }
+  }
+  async function digital(b, u) {
+    var g = X.digitalAqui(), d = achar(u), eu = atual, p; b.disabled = true; aviso('');
+    try {
+      var h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(d.desafio));
+      var a = await navigator.credentials.get({ publicKey: { challenge: h, rpId: location.hostname, allowCredentials: [{ type: 'public-key', id: X.de64(g.credencial), transports: ['internal'] }], userVerification: 'required', timeout: 60000 } });
+      p = { credencial: g.credencial, auth: X.b64(a.response.authenticatorData), cliente: X.b64(a.response.clientDataJSON), assinatura: X.b64(a.response.signature) };
+    } catch (e) { if (atual === eu) telaAssinar(u, true, 'A digital não foi lida. Use o PIN.'); return; }
+    if (atual === eu) gravar(u, 'digital', p);
+  }
+  function telaPin(depois) {
+    abrir('pin', 'Digite o seu PIN', '<div class="pt-k"><b>Para abrir os seus documentos</b><div class="pt-s">A sua sessão venceu.</div><input class="pt-in pin" id="dcPin" type="text" inputmode="numeric" autocomplete="off" maxlength="12" aria-label="PIN do ProperHub" placeholder="PIN"></div>' + ERRO + bt('pinok', 'Continuar', '', 'p')); atual = { depois: depois }; el('dcPin').focus();
+  }
+
+  // ── não é meu ──
+  function telaNao(u) {
+    atual = { u: u }; abrir('naoe', 'Documentos', '<div class="pt-k" style="border-color:#EF4444"><div class="dc-t">Não é meu holerite</div><p style="margin:12px 0">O documento sai do seu celular agora e o escritório é avisado de que ele chegou à pessoa errada.</p><div class="pt-s">Use só se o nome no documento <b>não</b> for o seu. Dúvida sobre os valores se resolve conversando, não por aqui.</div>' + ERRO + bt('simnaoe', 'Não é meu, devolver', u, 'dc-n') + bt('lista', 'Voltar') + '</div>');
+  }
+  async function devolver(b, u) {
+    b.disabled = true; aviso(''); var eu = atual;
+    try { var L = await lib(); await X.rpc('rh_doc_nao_e_meu', { uid: u, aparelho: L.aparelho() }); } catch (e) { b.disabled = false; if (atual === eu) falhou(e, function () { telaNao(u); }); return; }
+    D.docs = D.docs.filter(function (d) { return d.uid !== u; }); feito = 'Devolvido. O escritório foi avisado.'; verLista();
+  }
+
+  function agir(b) {
+    var u = b.getAttribute('data-u') || '', k = b.getAttribute('data-dc');
+    if (k === 'lista') { if (onde !== 'lista') feito = ''; verLista(); }
+    else if (k === 'ver') { feito = ''; ver(u); }
+    else if (k === 'baixar') baixar(b, u);
+    else if (k === 'ampliar') { b.textContent = el('dcFolha').classList.toggle('g') ? 'Reduzir' : 'Ampliar'; }
+    else if (k === 'assinar') { feito = ''; telaAssinar(u); }
+    else if (k === 'usarpin') telaAssinar(u, true);
+    else if (k === 'pinok') pinOk(b, u);
+    else if (k === 'digital') digital(b, u);
+    else if (k === 'naoe') telaNao(u);
+    else if (k === 'simnaoe') devolver(b, u);
+  }
+  M.corpo.addEventListener('click', function (ev) { var b = ev.target.closest && ev.target.closest('[data-dc]'); if (b && !b.disabled) agir(b); });
+  M.corpo.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Enter' && ev.target.id === 'dcPin') { var b = M.corpo.querySelector('[data-dc="pinok"]'); if (b && !b.disabled) agir(b); }
+    else if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('.parte.dc-on')) { ev.preventDefault(); agir(ev.target); }
+  });
+  // a seta: de dentro volta para a lista; da lista, para a Minha área (na captura: antes da do ponto, que sairia direto)
+  document.addEventListener('click', function (ev) { if (!onde || !ev.target.closest || !ev.target.closest('.volta')) return; ev.preventDefault(); ev.stopPropagation(); atual = null; feito = ''; if (onde === 'lista' || !D) sair(); else lista(); }, true);
+  ['online', 'offline'].forEach(function (e) { window.addEventListener(e, function () { if (onde === 'lista' && D) { if (e === 'online') verLista(); else lista(); } }); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && D && !onde && !X.semRede()) carregar().catch(function () {}); });
+  function chegou() { onde = ''; atual = null; if (!D) D = X.meu('docs_lista'); cartao(); carregar().catch(function () {}); }
+  document.addEventListener('minha:pintou', chegou); if (M.d) chegou();
+})();
+</script>
+<!-- ████ FIM HUB VNOVO821 ████ -->
 </body>
 </html>
