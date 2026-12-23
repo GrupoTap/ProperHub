@@ -1684,7 +1684,7 @@ try{
   try { if (localStorage.getItem('docs_off') === '1') return; } catch (e) {}
   window.DOCS = { v: 1 };
   var MES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
-  var D = null, onde = '', atual = null, voo = 0, feito = '';                                         // onde: '' (fora) · lista · ver · assinar · naoe · pin
+  var D = null, de = M.eu(), onde = '', atual = null, voo = 0, feito = '', pedi = {};                                         // onde: '' (fora) · lista · ver · assinar · naoe · pin
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function el(id) { return document.getElementById(id); }
   function mes(m) { return MES[Number(m.slice(5)) - 1] + '/' + m.slice(0, 4); }
@@ -1705,7 +1705,9 @@ try{
 
   async function carregar() {
     var meu = ++voo, eu = M.eu(), j = await X.rpc('rh_meus_docs', {}); if (meu !== voo || eu !== M.eu()) return;
-    D = j; X.guardaMeu('docs_lista', { nome: j.nome, docs: j.docs }); if (!onde) cartao(); else if (onde === 'lista') lista();
+    D = j; X.guardaMeu('docs_lista', { nome: j.nome, hoje: j.hoje, docs: j.docs });
+    j.docs.forEach(function (d) { var a = d.assinatura; if (a && d.situacao === 'assinado' && a.situacao === 'a_conferir' && !pedi[a.ref]) { pedi[a.ref] = 1; X.conferirDigital(a.ref); } });   // a conferência que não chegou (sem sinal logo depois de assinar) é pedida de novo a cada abertura
+    if (!onde) cartao(); else if (onde === 'lista') lista();
   }
 
   // ── na Minha área: o aviso e o quadrinho ──
@@ -1729,7 +1731,7 @@ try{
     if (O.length) h += '<div class="dc-h">Assinados e anteriores</div>' + O.map(function (d) {
       var a = d.assinatura, re = d.situacao === 'reaberto';
       return '<div class="pt-k" data-doc="' + esc(d.uid) + '"><div class="pt-l"><b>' + esc(titulo(d)) + '</b><span class="dc-s' + (re ? ' z' : '') + '">' + (re ? 'cancelado' : 'assinado') + '</span></div><div class="pt-s" style="margin-top:3px">' +
-        (re ? 'O escritório cancelou esta versão. A corrigida aparece aqui quando for liberada.' : a ? 'Assinado por você em ' + quando(a.em) + (a.metodo === 'pin' ? ', com o PIN' : ', com a digital') : '') + '</div>' +
+        (re ? 'O escritório cancelou esta versão. A corrigida aparece aqui quando for liberada.' : a ? 'Assinado por você em ' + quando(a.em) + (a.metodo === 'pin' ? ', com o PIN' : ', com a digital' + (a.situacao === 'a_conferir' ? ' (conferindo)' : '')) : '') + '</div>' +
         (re ? '' : '<div class="pt-at">' + bt('ver', 'Ver', d.uid, '', off) + bt('baixar', 'Baixar', d.uid, '', off) + '</div>') + '</div>'; }).join('');
     if (!D.docs.length) h += '<div class="pt-k pt-s pt-c">Nenhum documento ainda. Quando o escritório liberar um holerite, ele aparece aqui.</div>';
     abrir('lista', 'Documentos', h);
@@ -1783,7 +1785,7 @@ try{
       j = { ok: true, assinatura: a.assinatura };
     }
     if (!j.ok) { if (atual === eu) telaAssinar(u, true, j.motivo === 'pin' ? 'Digite o seu PIN para assinar.' : (j.erro || 'A digital não serviu. Use o PIN.')); return; }
-    if (j.ref && j.assinatura && j.assinatura.situacao === 'a_conferir') { X.conferirDigital(j.ref); setTimeout(function () { if (onde === 'lista' || !onde) carregar().catch(function () {}); }, 5000); }
+    if (j.ref && j.assinatura && j.assinatura.situacao === 'a_conferir') { pedi[j.ref] = 1; X.conferirDigital(j.ref); setTimeout(function () { if (onde === 'lista' || !onde) carregar().catch(function () {}); }, 5000); }
     d = achar(u); d.situacao = 'assinado'; d.assinatura = j.assinatura; if (atual !== eu && onde) return; feito = 'Assinado. Obrigado!'; verLista();
   }
   async function pinOk(b, u) {
@@ -1835,7 +1837,10 @@ try{
   // a seta: de dentro volta para a lista; da lista, para a Minha área (na captura: antes da do ponto, que sairia direto)
   document.addEventListener('click', function (ev) { if (!onde || !ev.target.closest || !ev.target.closest('.volta')) return; ev.preventDefault(); ev.stopPropagation(); atual = null; feito = ''; if (onde === 'lista' || !D) sair(); else lista(); }, true);
   ['online', 'offline'].forEach(function (e) { window.addEventListener(e, function () { if (onde === 'lista' && D) { if (e === 'online') verLista(); else lista(); } }); });
-  document.addEventListener('visibilitychange', function () { if (!document.hidden && D && !onde && !X.semRede()) carregar().catch(function () {}); });
+  // outra pessoa entrou neste aparelho e a página antiga voltou (botão voltar, aba guardada): nada da anterior fica na tela
+  function outra() { if (M.eu() === de) return false; M.corpo.innerHTML = ''; location.reload(); return true; }
+  window.addEventListener('pageshow', outra); window.addEventListener('storage', function (e) { if (e.key === 'proper_session') outra(); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && !outra() && D && !onde && !X.semRede()) carregar().catch(function () {}); });
   function chegou() { onde = ''; atual = null; if (!D) D = X.meu('docs_lista'); cartao(); carregar().catch(function () {}); }
   document.addEventListener('minha:pintou', chegou); if (M.d) chegou();
 })();
