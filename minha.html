@@ -1637,7 +1637,7 @@ try{
 
   // ── a partida ──
   window.PONTO = { enviar: enviar, pdf: pdf, pedidos: null,                                             // x = as peças que o bloco dos pedidos usa
-    x: { esc: esc, br: br, el: el, rot: rot, ls: ls, meu: meu, guardaMeu: guardaMeu, agora: agora, dia: dia, semana: semana, novoUid: novoUid, semRede: semRede, Erro: Erro, rpc: rpc, filaOp: filaOp, subir: subir, camera: camera, abrir: abrir, pintarCartao: pintarCartao, tela: function () { return tela; } } };
+    x: { esc: esc, br: br, el: el, rot: rot, ls: ls, meu: meu, guardaMeu: guardaMeu, agora: agora, dia: dia, semana: semana, novoUid: novoUid, semRede: semRede, Erro: Erro, rpc: rpc, filaOp: filaOp, subir: subir, camera: camera, abrir: abrir, login: login, digitalAqui: digitalAqui, conferirDigital: conferirDigital, b64: b64, de64: de64, pintarCartao: pintarCartao, tela: function () { return tela; } } };
   function tentar() { if (minhas.some(function (x) { return !x.parada; }) && !semRede() && M.crachaOk(M.sessao())) (window.PWAIT && PWAIT.silencioso ? PWAIT.silencioso(enviar) : enviar()); }
   window.addEventListener('online', function () { if (enviando) enviando.then(tentar); else tentar(); });   // o envio que estava no ar pode ter caído na queda
   document.addEventListener('visibilitychange', function () { if (!document.hidden) { tentar(); if (!tela) pintarCartao(); } });
@@ -1979,5 +1979,230 @@ try{
 })();
 </script>
 <!-- ████ FIM HUB VNOVO665 ████ -->
+
+<!-- ████ INICIO HUB VNOVO822 · 🦺 SEGURANÇA (ProperCare-backlog#822, EPI, treinamentos e ASO) ████ -->
+<style>
+.ps-i{border-top:1px solid var(--border);padding:10px 0;overflow-wrap:anywhere}.ps-t+.ps-i{border-top:0;padding-top:4px}.ps-i>b{display:block}.ps-i .pt-s{margin:2px 0 5px}.ps-i p{margin:4px 0 0}.ps-i .pp-st{display:inline-block;white-space:normal}.ps-i .pp-lk{display:block}
+.ps-t{color:var(--text-secondary);font-size:13px;font-weight:700;margin:0 0 6px}
+.ps-c{display:block;width:100%;text-align:left;color:var(--text-primary);font:inherit;cursor:pointer}.ps-c .pt-l{align-items:center}.ps-c .pt-av{margin-bottom:0}
+.ps-p{font-size:16px;padding:12px}
+</style>
+<script>
+/* 🦺 SEGURANÇA (ProperCare-backlog#822). Bloco próprio: usa as peças do bloco do ponto (PONTO.x). SQL RH_SEGURANCA ANTES. Zero GAS. Vale para toda ficha ativa, batendo ponto ou não.
+   · A entrega de EPI só entra na ficha quando a própria pessoa confirma com a digital ou o PIN. A assinatura cobre o conteúdo (o código da entrega vai no desafio).
+   · Só com internet: quem assina vê o que o servidor tem agora. O que foi digitado fica na tela se a rede cair, e reenviar não duplica (uid).
+   · Do ASO a pessoa vê data, validade e resultado; o arquivo só abre para o RH. Nada disto fica guardado no aparelho.
+   Chave de volta: localStorage seguranca_off = 1. */
+(function () {
+  'use strict';
+  var M = window.MINHA, T = window.PONTO && PONTO.x; if (!T || !T.login || PONTO.seguranca) return;
+  try { if (localStorage.getItem('seguranca_off') === '1') return; } catch (e) {}
+  var esc = T.esc, el = T.el, D = null, falhou = '', voo = 0, F = null, indo = false, pinEm = 0, novo = 0, conf = 0, conferi = {};
+  var MED = { calcado: '34 35 36 37 38 39 40 41 42 43 44 45 46', luva: 'PP P M G XG', luva_numero: '7 8 9 10 11 12', roupa: 'PP P M G GG XG' };
+  var MOT = ['Danificado', 'Perdido', 'Acabou', 'Troca de tamanho', 'Primeira entrega', 'Outro'];
+
+  function data(d) { d = String(d || ''); return d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4); }
+  function quando(t) { return new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(t)).replace(',', ''); }
+  function prazo(v) { var n = Math.round((Date.parse(v + 'T12:00:00Z') - Date.parse(D.hoje + 'T12:00:00Z')) / 864e5); return n < 0 ? 'venceu há ' + (-n) + (n === -1 ? ' dia' : ' dias') : n === 0 ? 'vence hoje' : 'vence em ' + n + (n === 1 ? ' dia' : ' dias'); }
+  function st(c, t) { return '<span class="pp-st ' + c + '">' + t + '</span>'; }
+  function lk(a, t, id) { return '<button type="button" class="pp-lk" data-ps="' + a + '"' + (id != null ? ' data-id="' + esc(id) + '"' : '') + '>' + t + '</button>'; }
+  function bt(a, t, p, id) { return '<button type="button" class="pt-b' + (p ? ' p ps-p' : '') + '" data-ps="' + a + '"' + (id != null ? ' data-id="' + esc(id) + '"' : '') + (indo ? ' disabled' : '') + '>' + t + '</button>'; }
+  function linha(t, s, x, mais) { return '<div class="ps-i"><b>' + t + '</b><div class="pt-s">' + s + '</div>' + (x || '') + (mais || '') + '</div>'; }
+  function cartao(t, h) { return '<div class="pt-k"><div class="ps-t">' + t + '</div>' + h + '</div>'; }
+  function epi(i) { return esc(i.nome) + ' ×' + Number(i.quantidade); }
+  function vale(x) { return x.estado === 'vencido' ? st('r', prazo(x.validade)) : x.estado === 'vencendo' ? st('a', prazo(x.validade)) : ''; }
+  function sit(t) { return D.situacao.filter(function (x) { return x.tipo === t; }); }
+  function entrega(id) { return D.confirmar.filter(function (e) { return e.id === Number(id); })[0]; }
+
+  // ── ler ──
+  function carregar() {
+    var meu = ++voo;
+    return T.rpc('rh_seg_minha', {}).then(function (j) { if (meu !== voo) return; D = j; falhou = ''; reconferir(); chegou(); }, function (e) { if (meu !== voo) return; falhou = e.tipo === 'pin' ? 'pin' : e.message; chegou(); });
+  }
+  function chegou() { if (T.tela() === 'seguranca') { if (!F) pagina(); } else if (!T.tela()) inicio(); }
+  function reconferir() {                                                                              // a conferência da digital que não chegou à Edge: de novo, uma vez por visita
+    ((D.ficha && D.ficha.entregas) || []).forEach(function (e) { var a = e.assinatura; if (a && a.situacao === 'a_conferir' && !conferi[a.ref]) { conferi[a.ref] = 1; T.conferirDigital(a.ref); } });
+  }
+
+  // ── o cartão da Minha área ──
+  function inicio() {
+    if (!D) return;                                                                                    // sem resposta do servidor, a peça da grade continua como está
+    var c = el('psCartao'), g = M.corpo.querySelector('[data-parte="Segurança"]'), p = el('ptCartao') || M.corpo.querySelector('.eu'); if (!p) return;
+    if (g) g.remove();
+    if (!c) { c = document.createElement('div'); c.id = 'psCartao'; p.parentNode.insertBefore(c, p.nextSibling); }
+    var n = D.confirmar.filter(function (e) { return e.situacao === 'aguardando'; }).reduce(function (s, e) { return s + e.itens.length; }, 0), L = [];
+    if (n) L.push(['', n === 1 ? '1 EPI espera a sua confirmação.' : n + ' EPIs esperam a sua confirmação.']);
+    D.situacao.filter(function (x) { return x.estado === 'vencido' || x.estado === 'vencendo'; }).sort(function (a, b) { return a.validade < b.validade ? -1 : 1; }).forEach(function (x) { L.push([x.estado === 'vencido' ? ' r' : '', esc(x.nome) + ' ' + prazo(x.validade) + '.']); });
+    var mais = L.length - 4;
+    c.innerHTML = '<button type="button" class="pt-k ps-c" data-ps="abrir"><span class="pt-l"><b>Segurança</b><span class="pt-s">' + (L.length ? '' : 'EPI, treinamentos e ASO ') + '›</span></span>' + L.slice(0, 4).map(function (x) { return '<span class="pt-av' + x[0] + '" style="display:block">' + x[1] + '</span>'; }).join('') + (mais > 0 ? '<span class="pt-s" style="display:block;margin-top:8px">e mais ' + mais + '</span>' : '') + '</button>';
+  }
+
+  // ── a página ──
+  function pagina() {
+    if (!D) { T.abrir('seguranca', 'Segurança', falhou ? '<div class="aviso"><b>' + (falhou === 'pin' ? 'Digite o PIN' : 'Não abriu agora') + '</b>' + (falhou === 'pin' ? 'A sua sessão venceu.' : esc(falhou)) + '</div>' + (falhou === 'pin' ? '<button type="button" class="pt-b p" data-pt="pin">Digitar o PIN</button>' : bt('reler', 'Tentar de novo', 1)) : '<div class="pt-k"><div class="esq"></div><div class="esq"></div></div>'); return; }
+    var topo = window.scrollY, na = T.tela() === 'seguranca', h = '';
+    if (falhou) h += '<div class="pt-av">' + (falhou === 'pin' ? 'A sua sessão venceu.<button type="button" class="pt-b" data-pt="pin">Digitar o PIN</button>' : 'Esta é a última leitura: ' + esc(falhou) + bt('reler', 'Tentar de novo')) + '</div>';
+    if (D.confirmar.length) h += cartao('EPI para confirmar', D.confirmar.map(function (e) {
+      return '<div class="ps-i">' + e.itens.map(function (i) { return '<b>' + epi(i) + '</b><div class="pt-s">' + (i.tamanho ? 'tam. ' + esc(i.tamanho) + ' · ' : '') + 'CA ' + esc(i.ca) + ' · entregue em ' + T.br(e.data) + '</div>'; }).join('') + (e.situacao === 'nao_recebi' ? st('r', 'você avisou que não recebeu') + '<p class="pt-s">“' + esc(e.nao_recebi) + '”</p>' : '') +
+        '<div class="pt-s">Confirmando, você declara que recebeu o EPI e a orientação de uso.</div>' + bt('recebi', 'Recebi: digital ou PIN', 1, e.id) + (e.situacao === 'nao_recebi' ? '' : bt('nao', 'Não recebi', 0, e.id)) + '</div>'; }).join(''));
+    h += '<button type="button" class="pt-b p" style="margin:0 0 14px" data-ps="pedir">Pedir EPI</button>';
+    if (D.pedidos.length) h += cartao('Meus pedidos', D.pedidos.map(function (x) {
+      var s = x.situacao === 'aguardando' ? st('a', 'aguardando o escritório') : x.situacao === 'recusado' ? st('r', 'recusado') : x.situacao === 'cancelado' ? st('', 'cancelado por você') : x.entrega === 'assinada' ? st('o', 'entregue e confirmado') : x.entrega === 'cancelada' ? st('', 'entrega cancelada pelo RH') : st('a', 'entregue, falta você confirmar');
+      return linha(esc(x.epi) + (x.tamanho ? ' (' + esc(x.tamanho) + ')' : ''), esc(x.motivo.toLowerCase()) + ' · pedido em ' + quando(x.pedido_em), s, (x.texto ? '<p class="pt-s">“' + esc(x.texto) + '”</p>' : '') + (x.resposta ? '<p>Resposta: ' + esc(x.resposta) + '</p>' : '') +
+        (x.situacao !== 'aguardando' ? '' : conf === x.id ? '<div class="pt-s" style="margin-top:8px">Cancelar este pedido?</div><div class="pt-at">' + bt('cancela', 'Sim, cancelar', 0, x.id) + bt('fica', 'Não') + '</div>' : lk('cancelar', 'Cancelar o pedido', x.id))).replace('class="ps-i"', 'class="ps-i"' + (novo === x.id ? ' id="psNovo" style="outline:2px solid #F59E0B;outline-offset:2px;border-radius:8px"' : '')); }).join(''));
+    var vistos = {}, C = []; ((D.ficha && D.ficha.entregas) || []).slice().reverse().forEach(function (e) { e.itens.forEach(function (i) { if (i.devolvido_em || vistos[i.item]) return; vistos[i.item] = 1; C.push([e, i]); }); });
+    h += cartao('Comigo', (C.map(function (x) { var s = sit('epi').filter(function (y) { return y.nome === x[1].nome && y.data === x[0].data; })[0]; return linha(esc(x[1].nome), (x[1].tamanho ? 'tam. ' + esc(x[1].tamanho) + ' · ' : '') + 'recebido em ' + data(x[0].data), s ? vale(s) : ''); }).join('') || '<div class="pt-s">Nenhum EPI confirmado por você até agora.</div>') + (((D.ficha && D.ficha.entregas) || []).length ? lk('ficha', 'Minha ficha de EPI (PDF)') : ''));
+    var R = sit('treino'); if (R.length) h += cartao('Treinamentos de segurança (NR)', R.map(function (x) {
+      return x.estado === 'sem' ? linha(esc(x.nome), 'previsto para a sua função', st('a', 'ainda sem registro')) : linha(esc(x.nome), 'feito em ' + data(x.data) + (x.validade ? ' · validade ' + data(x.validade) : ''), vale(x) || st('', 'feito'), x.arquivo ? lk('certificado', 'Abrir o certificado', x.arquivo) : ''); }).join(''));
+    var A = sit('aso')[0]; if (A) h += cartao('ASO', (A.estado === 'sem' ? linha('Exame de saúde ocupacional', 'o RH ainda não registrou', st('a', 'ainda sem registro')) : linha('Exame de ' + data(A.data) + ': ' + esc(A.resultado), 'validade ' + data(A.validade), vale(A) || st('o', 'em dia'))) + '<div class="pt-s">Só você e o RH veem.</div>');
+    T.abrir('seguranca', 'Segurança', h); if (na) window.scrollTo(0, topo);
+    var d = el('psNovo'); if (d) { d.scrollIntoView({ block: 'center' }); novo = 0; }
+  }
+  function abrir() { F = null; conf = 0; pagina(); carregar(); }
+  function voltar() { F = null; indo = false; pagina(); }
+
+  // ── os formulários ──
+  var ERRO = '<div class="pt-av r" id="psErro" role="alert" style="display:none"></div>';
+  function erro(t) { var e = el('psErro'); if (e) { e.textContent = t; e.style.display = t ? '' : 'none'; if (t) e.scrollIntoView({ block: 'nearest' }); } }
+  function cp(rot, id, c) { return '<div class="pp-cp"><label for="' + id + '">' + rot + '</label>' + c + '</div>'; }
+  function op(v, t, a) { return '<option value="' + esc(v) + '"' + (String(v) === String(a) ? ' selected' : '') + '>' + esc(t) + '</option>'; }
+  function oEpi() { return D.epis.filter(function (i) { return String(i.id) === String(F.item); })[0]; }
+  function telaPedir() {
+    var i = oEpi(), L = i && i.medida ? MED[i.medida].split(' ') : [];
+    if (F.tamanho && L.length && L.indexOf(F.tamanho) < 0) L.push(F.tamanho);
+    T.abrir('seguranca', 'Segurança', cartao('Pedir EPI', cp('Qual EPI', 'psItem', '<select class="pt-in" id="psItem">' + op('', 'Escolha…', F.item) + D.epis.map(function (x) { return op(x.id, x.nome, F.item); }).join('') + '</select>') +
+      (L.length ? cp('Tamanho', 'psTam', '<select class="pt-in" id="psTam">' + op('', 'Escolha…', F.tamanho) + L.map(function (t) { return op(t, t, F.tamanho); }).join('') + '</select>') : '') +
+      cp('Por quê', 'psMot', '<select class="pt-in" id="psMot">' + op('', 'Escolha…', F.motivo) + MOT.map(function (m) { return op(m, m, F.motivo); }).join('') + '</select>') + cp('Quer explicar? (opcional)', 'psTxt', '<textarea class="pt-in" id="psTxt" rows="2" maxlength="300">' + esc(F.texto) + '</textarea>') + ERRO + bt('enviar', 'Pedir', 1) + bt('voltar', 'Cancelar')));
+  }
+  function resumo(e) { return e.itens.map(function (i) { return linha(epi(i), (i.tamanho ? 'tam. ' + esc(i.tamanho) + ' · ' : '') + 'entregue em ' + T.br(e.data)); }).join(''); }
+  function telaNao(e) { T.abrir('seguranca', 'Segurança', cartao('Não recebi', resumo(e) + cp('O que aconteceu', 'psTxt', '<textarea class="pt-in" id="psTxt" rows="2" maxlength="300"></textarea>') + ERRO + bt('avisar', 'Avisar o RH', 1) + bt('voltar', 'Voltar') + '<div class="pt-s" style="margin-top:8px">A entrega não entra na sua ficha.</div>')); el('psTxt').focus(); }
+  function telaConfirmar(e, pin) {
+    T.abrir('seguranca', 'Segurança', cartao('Confirme que é você', resumo(e) + '<div class="pt-s">Confirmando, você declara que recebeu o EPI e a orientação de uso.</div>' + ERRO +
+      (pin ? '<input class="pt-in pin" id="psPin" type="text" inputmode="numeric" autocomplete="off" maxlength="12" aria-label="PIN do ProperHub" placeholder="PIN">' + bt('pinok', 'Confirmar com o PIN', 1) + (T.digitalAqui() ? bt('digital', 'Usar a digital') : '') : bt('digital', 'Usar a digital', 1) + bt('usarpin', 'Digitar o PIN')) + bt('voltar', 'Voltar')));
+    if (pin) el('psPin').focus();
+  }
+
+  // ── gravar: uma de cada vez; erro fica na tela, com o digitado ──
+  function trava(v) { indo = v; [].forEach.call(M.corpo.querySelectorAll('[data-ps]'), function (b) { b.disabled = v; }); }
+  function fala(e) { return e.tipo === 'rede' ? 'Precisa de internet. ' + (T.semRede() ? 'Tente quando voltar o sinal.' : e.message) : e.message; }
+  async function mandar(fn, p) {
+    if (indo) return null; trava(true); erro('');
+    try { voo++; return await T.rpc(fn, p); }
+    catch (e) { if (e.tipo === 'recusa') carregar(); erro(fala(e)); return null; }
+    finally { trava(false); }
+  }
+  function feito(id) { F = null; novo = id || 0; pagina(); carregar(); }
+  async function assina(metodo, digital) {
+    var e = F.e, ref = F.ref, f = F, r = await mandar('rh_seg_confirmar', { entrega: e.id, ref: ref, metodo: metodo, digital: digital || undefined, aparelho: String(navigator.userAgent || '').slice(0, 80) });
+    if (!r || F !== f) return;
+    if (r.ok === false) { telaConfirmar(e, true); erro(r.erro); return; }
+    if (metodo === 'digital' && r.entrega.assinatura && r.entrega.assinatura.situacao === 'a_conferir') { conferi[ref] = 1; T.conferirDigital(ref); }
+    D.confirmar = D.confirmar.filter(function (x) { return x.id !== e.id; }); D.ficha.entregas = D.ficha.entregas.concat([r.entrega]); feito();
+  }
+  async function pinOk() {
+    var c = el('psPin'), v = c.value.trim(), f = F; if (!v) { erro('Digite o seu PIN.'); c.focus(); return; } if (indo) return;
+    trava(true); erro('');
+    try { await T.login(v); pinEm = Date.now(); } catch (e) { trava(false); if (F !== f) return; if (e.tipo !== 'rede') c.value = ''; erro(e.message); c.focus(); return; }
+    trava(false); if (F === f) assina('pin');
+  }
+  async function digital() {
+    var d = T.digitalAqui(), f = F, e = F.e, a; if (indo) return; trava(true); erro(''); F.ref = T.novoUid('ep');
+    try {
+      var h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(['epi', M.eu(), F.ref, e.id, e.codigo].join('|')));
+      a = await navigator.credentials.get({ publicKey: { challenge: h, rpId: location.hostname, allowCredentials: [{ type: 'public-key', id: T.de64(d.credencial), transports: ['internal'] }], userVerification: 'required', timeout: 60000 } });
+    } catch (x) { trava(false); if (F === f) { telaConfirmar(e, true); erro('A digital não foi lida. Use o PIN.'); } return; }
+    trava(false); if (F === f) assina('digital', { credencial: d.credencial, auth: T.b64(a.response.authenticatorData), cliente: T.b64(a.response.clientDataJSON), assinatura: T.b64(a.response.signature) });
+  }
+  function recebi(e) { F = { t: 'conf', e: e, ref: T.novoUid('ep') }; if (Date.now() - pinEm < 5 * 6e4 && M.crachaOk(M.sessao())) return assina('pin'); telaConfirmar(e, !T.digitalAqui()); }
+
+  // ── arquivos ──
+  async function baixar(b, n) {
+    try { var f = new File([b], n, { type: b.type }); if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f] }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+    var a = document.createElement('a'), u = URL.createObjectURL(b); a.href = u; a.download = n; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 30000);
+  }
+  async function certificado(n, b) {
+    var s = M.sessao(), r, m = b.parentNode.querySelector('.ps-e'); if (m) m.remove(); b.disabled = true;
+    try { if (!M.crachaOk(s)) throw new Error('A sua sessão venceu: entre de novo pelo Hub.'); try { r = await fetch(M.url + '/storage/v1/object/authenticated/rh-seguranca/' + n.split('/').map(encodeURIComponent).join('/'), { headers: { apikey: M.anon, Authorization: 'Bearer ' + s.supa_token } }); } catch (e) { throw new Error('O certificado abre com internet.'); }
+      if (!r.ok) throw new Error('O certificado não abriu. Tente de novo.'); await baixar(await r.blob(), 'certificado.' + n.split('.').pop()); }
+    catch (e) { b.insertAdjacentHTML('afterend', '<div class="pt-av r ps-e" role="alert">' + esc(e.message) + '</div>'); }
+    b.disabled = false;
+  }
+
+  M.corpo.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.id === 'psPin') pinOk(); });
+  M.corpo.addEventListener('click', async function (ev) {
+    var b = ev.target.closest && ev.target.closest('[data-ps]'), id, r, e; if (!b || b.disabled) return; id = b.dataset.id;
+    switch (b.dataset.ps) {
+      case 'abrir': abrir(); break;
+      case 'reler': falhou = ''; pagina(); carregar(); break;
+      case 'voltar': voltar(); break;
+      case 'recebi': e = entrega(id); if (e) recebi(e); break;
+      case 'nao': e = entrega(id); if (e) { F = { t: 'nao', e: e }; telaNao(e); } break;
+      case 'avisar': r = el('psTxt').value.trim(); if (r.length < 3) { erro('Escreva o que aconteceu.'); return; } e = F; r = await mandar('rh_seg_confirmar', { entrega: F.e.id, nao_recebi: r }); if (r && F === e) { D.confirmar = D.confirmar.map(function (x) { return x.id === r.entrega.id ? r.entrega : x; }); feito(); } break;
+      case 'usarpin': telaConfirmar(F.e, true); break;
+      case 'pinok': pinOk(); break;
+      case 'digital': digital(); break;
+      case 'pedir': F = { t: 'pedir', uid: T.novoUid('sp'), item: '', tamanho: '', motivo: '', texto: '' }; telaPedir(); break;
+      case 'enviar': r = oEpi(); if (!r) { erro('Escolha o EPI.'); return; } if (r.medida && !F.tamanho) { erro('Escolha o tamanho.'); return; } if (!F.motivo) { erro('Escolha por que está pedindo.'); return; }
+        e = F; r = await mandar('rh_seg_pedir', { uid: F.uid, item: F.item, tamanho: r.medida ? F.tamanho : '', motivo: F.motivo, texto: F.texto }); if (r && F === e) { D.pedidos = [r.pedido].concat(D.pedidos.filter(function (x) { return x.id !== r.pedido.id; })); feito(r.pedido.id); } break;
+      case 'cancelar': conf = Number(id); pagina(); break;
+      case 'fica': conf = 0; pagina(); break;
+      case 'cancela': if (indo) return; trava(true); try { voo++; r = await T.rpc('rh_seg_pedir', { cancelar: Number(id) }); D.pedidos = D.pedidos.map(function (x) { return x.id === r.pedido.id ? r.pedido : x; }); conf = 0; falhou = ''; } catch (x) { conf = 0; falhou = x.tipo === 'pin' ? 'pin' : fala(x); } indo = false; if (T.tela() === 'seguranca') pagina(); if (!falhou) carregar(); break;
+      case 'ficha': baixar(fichaEpi(D.ficha), 'ficha_epi.pdf'); break;
+      case 'certificado': certificado(id, b); break;
+    }
+  });
+  function digitou(ev) {
+    var c = ev.target; if (!F) return; if (F.t !== 'pedir') { if (ev.type === 'input') erro(''); return; }
+    if (c.id === 'psItem') { if (F.item === c.value) return; F.item = c.value; var i = oEpi(); F.tamanho = (i && i.medida && D.tamanhos[i.medida]) || ''; telaPedir(); el('psItem').focus({ preventScroll: true }); }
+    else if (c.id === 'psTam') { F.tamanho = c.value; erro(''); } else if (c.id === 'psMot') { F.motivo = c.value; erro(''); } else if (c.id === 'psTxt') F.texto = c.value;
+  }
+  M.corpo.addEventListener('input', digitou); M.corpo.addEventListener('change', digitou);
+
+  /* FICHA_EPI — a ficha de controle de fornecimento em PDF, no modelo do PGR, escrita sem biblioteca. IGUAL na rh.html (PCM) e na minha.html (Hub). */
+  function fichaEpi(f) {
+    function br(d) { d = String(d || ''); return d ? d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4) : ''; }
+    function dh(t) { try { return new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(t)).replace(',', ''); } catch (e) { return ''; } }
+    function t(s) { return String(s == null ? '' : s).replace(/[–—]/g, '-').replace(/[“”]/g, '"').replace(/[^\x20-\x7e\xa0-\xff]/g, '?').replace(/([\\()])/g, '\\$1'); }
+    function quebra(s, n) { var L = [], l = ''; String(s == null ? '' : s).split(' ').forEach(function (p) { while (p.length > n) { if (l) { L.push(l); l = ''; } L.push(p.slice(0, n)); p = p.slice(n); } if (l && (l + ' ' + p).length > n) { L.push(l); l = p; } else l = l ? l + ' ' + p : p; }); if (l || !L.length) L.push(l); return L; }
+    var pags = [], c = '', y = 0, X = [40, 92, 262, 304, 384, 480, 555], CAB = ['Entrega', 'Equipamento', 'CA', 'Devolução', 'Assinatura', 'Visto da empresa'], N = [10, 36, 8, 16, 20, 15];
+    function tx(x, s, tam, neg) { c += 'BT /F' + (neg ? 2 : 1) + ' ' + (tam || 9) + ' Tf ' + x + ' ' + y + ' Td (' + t(s) + ') Tj ET\n'; }
+    function linha(cel, neg) {
+      var Q = cel.map(function (s, i) { return quebra(s, N[i]); }), alt = Math.max.apply(null, Q.map(function (q) { return q.length; })) * 11 + 7, topo = y;
+      if (y - alt < 60) { nova(); tabela(); topo = y; }
+      Q.forEach(function (q, i) { y = topo - 12; q.forEach(function (s) { tx(X[i] + 3, s, 8, neg); y -= 11; }); c += X[i] + ' ' + (topo - alt) + ' ' + (X[i + 1] - X[i]) + ' ' + alt + ' re S\n'; });
+      y = topo - alt;
+    }
+    function tabela() { linha(CAB, true); }
+    function nova() { if (c) pags.push(c); c = '0.5 w 0.6 G\n'; y = 800; tx(150, 'FICHA DE CONTROLE DE FORNECIMENTO DE EPI', 13, true); y -= 24; }
+    nova();
+    var e = f.empresa || {}, cn = String(e.cnpj || '');
+    [['Empresa', (e.nome || '') + (cn.length === 14 ? ' - CNPJ ' + cn.replace(/(\d\d)(\d{3})(\d{3})(\d{4})(\d\d)/, '$1.$2.$3/$4-$5') : '')], ['Nome', f.nome], ['Função', f.funcao || ''], ['Admissão', br(f.admissao)]].forEach(function (l) { tx(40, l[0] + ':', 10); tx(100, l[1], 10, true); y -= 15; });
+    y -= 6;
+    ['Conforme o art. 166 da CLT (Lei nº 6.514, de 22/12/1977) e a NR-6, Equipamentos de Proteção Individual:', '- Declaro ter recebido gratuitamente os EPIs relacionados nesta ficha, a título de empréstimo, e a orientação de uso.',
+      '- Comprometo-me a usá-los apenas para a finalidade a que se destinam, a cuidar da guarda e da conservação e a comunicar à empresa qualquer alteração que os torne impróprios para uso.',
+      '- Estou ciente de que devo devolvê-los na troca, quando a vida útil vencer ou no meu desligamento.',
+      '- Estou ciente de que deixar de usar o EPI em serviço está sujeito às sanções disciplinares da CLT (art. 482), nos termos da NR-1 e da NR-6.',
+      '- Estou ciente de que, se o EPI for danificado ou perdido por mau uso ou negligência, a empresa fornece outro e pode cobrar o valor, na forma do art. 462 da CLT.'].forEach(function (p) { quebra(p, 108).forEach(function (s) { tx(40, s, 9); y -= 12; }); y -= 2; });
+    y -= 8; tabela();
+    (f.entregas || []).forEach(function (g) {
+      var a = g.assinatura || {}, ass = (a.metodo === 'digital' ? 'Digital' : 'PIN') + ' ' + dh(a.em) + (a.situacao === 'a_conferir' ? ' (conferindo)' : '');
+      (g.itens || []).forEach(function (i) { linha([br(g.data), i.nome + (i.tamanho ? ' (tam. ' + i.tamanho + ')' : '') + (i.quantidade > 1 ? ' x' + i.quantidade : ''), i.ca, i.devolvido_em ? br(i.devolvido_em) + ' ' + (i.devolvido_motivo || '') : '-', ass, g.visto]); });
+    });
+    if (!(f.entregas || []).length) { y -= 16; tx(40, 'Sem entrega confirmada até agora.', 9); }
+    y -= 20; if (y < 50) nova(); tx(40, 'Emitida em ' + dh(Date.now()) + '. Cada entrega foi confirmada pelo próprio funcionário com a digital ou o PIN.', 8);
+    pags.push(c);
+    var o = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[' + pags.map(function (_, i) { return (5 + i * 2) + ' 0 R'; }).join(' ') + ']/Count ' + pags.length + '>>', '<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>', '<</Type/Font/Subtype/Type1/BaseFont/Helvetica-Bold/Encoding/WinAnsiEncoding>>'];
+    pags.forEach(function (p, i) { o.push('<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 3 0 R/F2 4 0 R>>>>/Contents ' + (6 + i * 2) + ' 0 R>>', '<</Length ' + p.length + '>>\nstream\n' + p + 'endstream'); });
+    var s = '%PDF-1.4\n', pos = []; o.forEach(function (x, i) { pos.push(s.length); s += (i + 1) + ' 0 obj\n' + x + '\nendobj\n'; });
+    var ini = s.length; s += 'xref\n0 ' + (o.length + 1) + '\n0000000000 65535 f \n' + pos.map(function (p) { return String(p).padStart(10, '0') + ' 00000 n \n'; }).join('') + 'trailer\n<</Size ' + (o.length + 1) + '/Root 1 0 R>>\nstartxref\n' + ini + '\n%%EOF';
+    return new Blob([Uint8Array.from(s, function (ch) { return ch.charCodeAt(0) & 255; })], { type: 'application/pdf' });
+  }
+  /* FIM FICHA_EPI */
+  PONTO.seguranca = true;
+  function pintou() { F = null; conf = 0; if (D) inicio(); carregar(); }
+  document.addEventListener('minha:pintou', pintou); if (M.d) pintou();
+})();
+</script>
+<!-- ████ FIM HUB VNOVO822 ████ -->
 </body>
 </html>
