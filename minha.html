@@ -2259,5 +2259,187 @@ window.ESPELHO = window.ESPELHO || (function () {
 })();
 </script>
 <!-- ████ FIM HUB VNOVO666 ████ -->
+<!-- ████ INICIO HUB VNOVO820 · 🏖 FOLGA E FÉRIAS (ProperCare-backlog#820, Minha área e ponto 5/6) ████ -->
+<style>
+.ff-es{display:grid;gap:8px}.ff-es button{border:1px solid #4B5563;border-radius:12px;background:none;color:var(--text-primary);font:700 16px/1.35 inherit;font-family:inherit;padding:12px 14px;text-align:left;cursor:pointer;min-height:64px}.ff-es small{display:block;font-weight:400;color:var(--text-secondary);font-size:13px;margin-top:2px}
+.ff-sg{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:#111827;border-radius:10px;padding:4px;margin-bottom:10px}.ff-sg button{border:0;border-radius:8px;background:none;color:#D1D5DB;font:600 14px inherit;font-family:inherit;min-height:44px;cursor:pointer}.ff-sg button[aria-checked="true"]{background:#EE7625;color:#fff}.ff-sg.m button[aria-checked="true"]{background:#374151;color:#fff}
+.ff-ok{border-radius:10px;padding:10px 12px;font-size:14px;background:#052E16;border:1px solid #166534;color:#BBF7D0;margin:2px 0 8px}#ffConf .pt-av{margin:2px 0 8px}#ffConf .pt-av p{margin:0 0 4px}#ffConf .pt-av p:last-child{margin:0}
+.ff-li{padding:10px 0;border-top:1px solid #2B3544;font-size:14.5px;overflow-wrap:anywhere}.ff-li:first-of-type{border-top:0;padding-top:0}.ff-li small{display:block;color:var(--text-secondary);font-size:13px}.ff-li.novo{outline:2px solid #F59E0B;outline-offset:4px;border-radius:6px}
+.ff-bt{display:inline-block;border:1px solid #4B5563;border-radius:8px;background:none;color:var(--text-primary);padding:9px 12px;font:600 13px inherit;font-family:inherit;margin-top:8px;min-height:44px;cursor:pointer}.pt-av .ff-bt{border-color:#FBBF24;color:inherit;margin:6px 8px 0 0}
+.ff-sa{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-top:8px;text-align:center;font-size:11px;color:var(--text-secondary)}.ff-sa b{display:block;font-size:17px;color:var(--text-primary);font-variant-numeric:tabular-nums}
+.ff-me{font-size:13px;color:#FDBA74;font-weight:700;margin:8px 0 2px}.ff-ent{display:flex;width:100%;justify-content:space-between;align-items:center;gap:10px;background:var(--bg-card);border:1px solid #EE7625;border-radius:12px;padding:14px 16px;margin-bottom:14px;color:var(--text-primary);font:15px inherit;font-family:inherit;min-height:52px;text-align:left;cursor:pointer}
+</style>
+<script>
+/* 🏖 FOLGA E FÉRIAS (ProperCare-backlog#820), igual à tela da Engetap. Bloco próprio: usa as peças do ponto (PONTO.x). SQL RH_FERIAS ANTES. Zero GAS.
+   · As regras são todas do banco de dados: enquanto a pessoa escolhe, ele confere e responde em frase; com erro o "Enviar pedido" fica desligado.
+   · O pedido precisa de internet (a conferência é na hora). O que foi digitado fica na tela até enviar. Reenviar não duplica (uid).
+   · Dos colegas, a tela só recebe o nome e os dias; a folga e o atestado deles vêm sem dizer o que é.
+   Chave de volta: localStorage folga_ferias_off = 1. */
+(function () {
+  'use strict';
+  var M = window.MINHA, T = window.PONTO && PONTO.x, E = window.ESPELHO; if (!M || !T || !E || window.FOLGA) return;
+  try { if (localStorage.getItem('folga_ferias_off') === '1') return; } catch (e) {}
+  var esc = T.esc, br = T.br, el = T.el, D = null, F = null, erro = null, dono = '', lidoEm = 0, voo = 0, ver = 0, relogio = null, conf = '', novo = 0, indo = '', falha = '';
+  var NOME = { folga: 'Folga', ferias: 'Férias', recesso: 'Recesso' }, MES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  function na() { return T.tela() === 'folga'; }
+  function hoje() { return T.dia(T.agora()); }
+  function soma(d, n) { var x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); }
+  function nd(n) { return n === 1 ? '1 dia' : n + ' dias'; }
+  function hh(m) { return Math.floor(m / 60) + 'h' + String(m % 60).padStart(2, '0'); }
+  function per(x) { return br(x.dia) + (x.dia_fim > x.dia ? ' a ' + br(x.dia_fim) : ''); }
+  function rec() { return !!D && D.tipo === 'recesso'; }
+  function titulo() { return rec() ? 'Folga e recesso' : 'Folga e férias'; }
+  function parado(e) { return e.tipo === 'pin' ? 'A sua sessão venceu.' : e.tipo === 'rede' ? 'Sem conexão.' : esc(e.message); }
+
+  // ── na Minha área: quem está fora e a entrada ──
+  function quando(x) {
+    var h = D.hoje, f = soma(h, 6), t = x.dia <= h && x.dia_fim >= f ? 'a semana toda' + (x.dia_fim > f ? ' (até ' + br(x.dia_fim) + ')' : '') : x.dia === x.dia_fim ? (x.dia === h ? 'hoje' : T.semana(x.dia).split('-')[0] + ', ' + br(x.dia)) : x.dia <= h ? (x.dia_fim === h ? 'até hoje' : 'até ' + br(x.dia_fim)) : per(x);
+    return t + (x.hora_ini ? ', ' + esc(x.hora_ini) + ' às ' + esc(x.hora_fim) : '');
+  }
+  function cartao() {
+    var g = M.corpo.querySelector('[data-parte="Folga e férias"]'), c = el('ffCartao'), a, h = '', L; if (g) g.remove();
+    if (!c) { c = document.createElement('div'); c.id = 'ffCartao'; a = el('ptCartao') || M.corpo.querySelector('.eu'); if (!a) return; a.insertAdjacentElement('afterend', c); }
+    else if (el('ptCartao') && c.previousElementSibling !== el('ptCartao')) el('ptCartao').insertAdjacentElement('afterend', c);
+    L = D && D.hoje === hoje() ? D.semana.filter(function (x) { return x.dia_fim >= D.hoje; }) : [];
+    if (L.length) h += '<div class="pt-k" id="ffSemana"><div class="pp-t">Fora nos próximos 7 dias</div>' + L.map(function (x) { return '<div style="margin-top:6px">' + (x.meu ? ({ ferias: 'Suas férias', folga: 'Sua folga', recesso: 'Seu recesso', atestado: 'Seu atestado' })[x.tipo] + ': <b>' + quando(x) + '</b>' : '<b>' + esc(x.nome) + '</b> · ' + quando(x)) + '</div>'; }).join('') + '</div>';
+    c.innerHTML = h + '<button type="button" class="ff-ent" data-ff="abrir"><b>' + titulo() + '</b><span class="pt-s">pedir, saldo e pedidos ›</span></button>';
+  }
+
+  // ── o pedido ──
+  function form(t) { F = { t: t, parte: false, dia: '', fim: '', hi: '', hf: '', ven: '', obs: '', conf: null, erro: null, longa: false, uid: '', chave: '', aviso: '' }; }
+  function corpo() { return { tipo: F.t, dia: F.dia, dia_fim: F.parte ? F.dia : F.fim || F.dia, hora_ini: F.parte ? F.hi : '', hora_fim: F.parte ? F.hf : '', vender: F.t === 'ferias' ? String(F.ven).trim() : '' }; }
+  function pronto() { return !!(F.dia && (!F.parte || (F.hi && F.hf)) && (F.t === 'folga' || F.fim)); }
+  function conferir(ja) {                                                                               // o banco confere enquanto a pessoa escolhe
+    clearTimeout(relogio); F.conf = null; F.erro = null; F.aviso = ''; var meu = ++ver, f = F, p;
+    if (!pronto()) { resposta(); return; }
+    p = corpo(); if (p.dia_fim < p.dia) { F.erro = { tipo: 'recusa', message: 'O último dia vem antes do primeiro.' }; resposta(); return; }
+    F.espera = true; resposta();
+    relogio = setTimeout(function () {
+      if (T.semRede()) { f.espera = false; f.erro = { tipo: 'rede' }; resposta(); return; }
+      T.rpc('rh_ferias_simular', p).then(function (j) { if (meu !== ver || F !== f) return; f.espera = false; f.conf = j; f.chave2 = JSON.stringify(p); resposta(); }, function (e) { if (meu !== ver || F !== f) return; f.espera = false; f.erro = e; resposta(); });
+    }, ja ? 0 : 350);
+  }
+  function frase(c) {
+    var p = c.periodo, t;
+    if (c.tipo === 'folga') t = c.hora_ini ? hh(c.banco.min) + ' em ' + br(c.dia) + ', das ' + esc(c.hora_ini) + ' às ' + esc(c.hora_fim) : c.dias === 1 ? '1 dia, ' + T.semana(c.dia).split('-')[0] + ', ' + br(c.dia) : nd(c.dias) + ', de ' + br(c.dia) + ' a ' + br(c.dia_fim);
+    else t = nd(c.dias) + (c.vendidos ? ' + ' + c.vendidos + (c.vendidos === 1 ? ' vendido' : ' vendidos') : '') + (p ? ' · do período ' + E.brA(p.ini) + ' a ' + E.brA(p.fim) + ' · ' + (p.sobra === 0 ? 'não sobra nenhum dia' : p.sobra === 1 ? 'sobra 1 dia' : 'sobram ' + p.sobra) + (p.limite ? ' · tirar até ' + E.brA(p.limite) : '') : '');
+    return t + ' · pode enviar.';
+  }
+  function resposta() {
+    var c = el('ffConf'), b = el('ffEnv'), j = F && F.conf, h = '', bk; if (!c || !F) return;
+    if (F.espera) h = '<div class="pt-s" style="margin-bottom:8px">Conferindo…</div>';
+    else if (F.erro) h = '<div class="pt-av r">' + (F.erro.tipo === 'pin' ? 'A sua sessão venceu.<button type="button" class="pt-b" data-pt="pin">Digitar o PIN</button>' : F.erro.tipo === 'rede' ? 'Sem conexão. O pedido é conferido na hora e precisa de internet. <button type="button" class="pp-lk" data-ff="conferir">Tentar de novo</button>' : esc(F.erro.message)) + '</div>';
+    else if (j) {
+      if (j.erros.length) h = '<div class="pt-av r">' + j.erros.map(function (x) { return '<p>' + esc(x) + '</p>'; }).join('') + (j.erros.some(function (x) { return /não podem estar fora juntos|está fora, precisa/.test(x); }) ? '<p>Converse com o colega e escolha outras datas.</p>' : '') + '</div>' + (j.como_folga ? '<div class="pt-av">É uma folga? <button type="button" class="ff-bt" data-ff="comofolga">Pedir como folga</button></div>' : '');
+      else {
+        h = '<div class="ff-ok">' + frase(j) + '</div>'; bk = j.banco;
+        if (bk && bk.depois != null) h += '<div class="' + (bk.depois < 0 ? 'pt-av' : 'pt-s') + '" id="ffBanco"' + (bk.depois < 0 ? '' : ' style="margin-bottom:8px"') + '>Seu banco tem ' + E.sal(bk.hoje) + ' hoje. Com esta folga' + (bk.outras ? ' e as outras já marcadas' : '') + ' fica em ' + E.sal(bk.depois) + '.</div>';
+      }
+    }
+    if (F.aviso) h += F.aviso; c.innerHTML = h;
+    if (b) { b.disabled = !(j && !j.erros.length && !indo); b.textContent = indo === 'enviar' ? 'Enviando…' : 'Enviar pedido'; }
+  }
+  function campo(id, r, c) { return '<div class="pp-cp"><label for="' + id + '">' + r + '</label>' + c + '</div>'; }
+  function entrada(id, tipo, v, mais) { return '<input class="pt-in" type="' + tipo + '" id="' + id + '" value="' + esc(v) + '"' + (mais || '') + '>'; }
+  function seg(L, at, k, m) { return '<div class="ff-sg' + (m ? ' m' : '') + '" role="radiogroup">' + L.map(function (x) { return '<button type="button" role="radio" data-ff="' + k + '" data-v="' + x[0] + '" aria-checked="' + (String(x[0]) === String(at)) + '">' + x[1] + '</button>'; }).join('') + '</div>'; }
+  function pedir() {
+    var t = D.tipo, fe = rec() ? '<button type="button" data-ff="tipo" data-v="recesso">Recesso<small>do estágio · 30 dias por ano</small></button>' : '<button type="button" data-ff="tipo" data-v="ferias">Férias<small>de 5 a 30 dias · pedidas com 30 dias de antecedência</small></button>', mn, fim = D.hoje;
+    if (!D.pode) return '<div class="pt-k pt-s">O pedido de folga e férias pelo celular é para CLT e estagiário.</div>';
+    if (!F) return '<div class="pt-k"><div class="pp-t">O que você quer pedir?</div><div class="ff-es"><button type="button" data-ff="tipo" data-v="folga">Folga<small>um dia ou algumas horas · sem antecedência</small></button>' + fe + '</div></div>';
+    mn = F.t === 'ferias' ? D.aviso_min : D.hoje; fim = ' max="' + soma(D.hoje, 400) + '"';
+    return '<div class="pt-k" id="ffForm">' + seg([['folga', 'Folga'], [t, NOME[t]]], F.t, 'tipo') + (F.t === 'folga' ? seg([[0, 'Dia inteiro'], [1, 'Parte do dia']], F.parte ? 1 : 0, 'parte', 1) : '') +
+      (F.parte ? campo('ffDia', 'Dia', entrada('ffDia', 'date', F.dia, ' min="' + mn + '"' + fim)) + '<div class="pp-d2">' + campo('ffHi', 'Das', entrada('ffHi', 'time', F.hi)) + campo('ffHf', 'Até', entrada('ffHf', 'time', F.hf)) + '</div>'
+        : '<div class="pp-d2">' + campo('ffDia', 'Primeiro dia', entrada('ffDia', 'date', F.dia, ' min="' + mn + '"' + fim)) + campo('ffFim', 'Último dia', entrada('ffFim', 'date', F.fim, ' min="' + (F.dia || mn) + '"')) + '</div>') +
+      (F.t === 'ferias' ? campo('ffVen', 'Vender dias (0 a 10)', entrada('ffVen', 'number', F.ven, ' inputmode="numeric" min="0" max="10" placeholder="0"')) : '') + campo('ffObs', 'Observação (opcional)', entrada('ffObs', 'text', F.obs, ' maxlength="300" autocomplete="off"')) +
+      '<div id="ffConf" role="status" aria-live="polite"></div><button type="button" class="pt-b p" id="ffEnv" data-ff="enviar" disabled>Enviar pedido</button><button type="button" class="pt-b" data-ff="fechar">Fechar</button></div>' +
+      '<div class="pt-s" style="margin:-4px 0 14px">' + (F.t === 'ferias' ? 'Até 3 partes: uma com 14 dias ou mais, nenhuma com menos de 5. Começa de segunda a quinta, fora de feriado e das vésperas. ' : F.t === 'recesso' ? 'Recesso do estágio: 30 dias por ano, sem venda. ' : '') + 'O pedido fica aguardando até o escritório decidir' + (F.t === 'folga' ? '.' : ' e já segura a data.') + '</div>';
+  }
+
+  // ── a tela ──
+  function equipe() {
+    var m = '', L = D.equipe; if (!L.length) return '';
+    return '<div class="pt-k" id="ffEquipe"><div class="pp-t">' + (rec() ? 'Férias e recesso da equipe' : 'Férias da equipe') + '</div>' + L.map(function (x) {
+      var k = x.dia <= D.hoje ? 'Agora' : MES[Number(x.dia.slice(5, 7)) - 1] + ' de ' + x.dia.slice(0, 4), h = k !== m ? '<div class="ff-me">' + k.charAt(0).toUpperCase() + k.slice(1) + '</div>' : ''; m = k;
+      return h + '<div><b>' + (x.meu ? 'Você' : esc(x.nome)) + '</b> · ' + per(x) + ' <span class="pt-s">' + nd(x.dias) + (x.recesso ? ', recesso' : '') + '</span></div>'; }).join('') + '<div class="pt-s" style="margin-top:8px">Folgas e atestados dos colegas não aparecem aqui.</div></div>';
+  }
+  function item(x) {
+    var fim = x.tipo === 'ferias' ? 'as' : x.tipo === 'folga' ? 'a' : 'o', s = ({ aguardando: ['aguardando', 'a'], aprovado: ['aprovad' + fim, 'o'], recusado: ['recusad' + fim, 'r'], cancelado: ['cancelad' + fim, ''] })[x.situacao], k = x.pedido ? 'p' + x.pedido : 'a' + x.ausencia, L = [];
+    if (!x.hora_ini && x.tipo !== 'folga') L.push(nd(x.dias)); if (x.vendidos) L.push('vendendo ' + nd(x.vendidos));
+    if (x.situacao === 'aprovado') { L.push((x.lancada ? 'lançad' + fim : '') + (x.lancada ? ' ' : '') + 'por ' + esc(x.nome)); if (x.empresa) L.push('por conta da empresa'); }
+    if (x.situacao === 'recusado') L.push('por ' + esc(x.nome)); if (x.resposta) L.push('Motivo: ' + esc(x.resposta));
+    return '<div class="ff-li' + (x.pedido && x.pedido === novo ? ' novo' : '') + '" data-item="' + k + '"><div class="pt-l"><span><b>' + NOME[x.tipo] + '</b> ' + per(x) + (x.hora_ini ? ' · ' + esc(x.hora_ini) + ' às ' + esc(x.hora_fim) : '') + '</span><span class="pp-st ' + s[1] + '">' + s[0] + '</span></div>' + (L.length ? '<small>' + L.join(' · ') + '</small>' : '') +
+      (!x.pode ? '' : conf === k ? '<div class="pp-x"><span>A data fica livre. Confirma?</span><button type="button" data-ff="sim" data-k="' + k + '"' + (indo ? ' disabled' : '') + '>' + (indo === k ? 'Liberando…' : 'Sim, ' + (x.pedido ? 'desistir' : 'cancelar')) + '</button><button type="button" data-ff="nao"' + (indo ? ' disabled' : '') + '>Não</button></div>' + (falha ? '<div class="pt-av r" role="alert">' + falha + '</div>' : '')
+        : '<button type="button" class="ff-bt" data-ff="desistir" data-k="' + k + '">' + (x.pedido ? 'Desistir do pedido' : 'Cancelar') + '</button>') + '</div>';
+  }
+  function saldo() {
+    if (!D.pode) return ''; var r = rec();
+    return '<div class="pt-k" id="ffSaldo"><div class="pp-t">' + (r ? 'Meu recesso' : 'Meu saldo de férias') + '</div>' + (D.sem_saldo ? '<div class="pt-av">O escritório ainda não conferiu o seu saldo: os números podem mudar.</div>' : '') + (D.periodos.map(function (p) {
+      var venceu = p.limite && p.completo && p.sobram > 0 && p.limite < D.hoje;
+      return '<div class="ff-li"><b>' + E.brA(p.ini) + ' a ' + E.brA(p.fim) + '</b><small' + (venceu ? ' style="color:#FCA5A5"' : '') + '>' + (r ? 'recesso deste ano de estágio, sem venda' : p.completo ? (venceu ? 'o prazo venceu em ' : 'tirar até ') + E.brA(p.limite) : 'em formação · dá direito a partir de ' + E.brA(soma(p.fim, 1))) + '</small><div class="ff-sa">' +
+        [['direito', p.direito], ['tirados', p.tirados], ['pedidos', p.pedidos], ['vendidos', p.vendidos], ['sobram', p.sobram]].map(function (c) { return '<span><b>' + String(c[1]).replace('-', '−') + '</b>' + c[0] + '</span>'; }).join('') + '</div></div>'; }).join('') || '<div class="pt-s">Sem período com saldo agora.</div>') + '</div>';
+  }
+  function pintar() {
+    var h = '', y = window.scrollY, antes = na(), foco = document.activeElement && document.activeElement.id;
+    if (erro) h += '<div class="pt-av">' + parado(erro) + (D ? ' O que aparece é da última leitura.' : '') + (erro.tipo === 'pin' ? '<button type="button" class="pt-b" data-pt="pin">Digitar o PIN</button>' : ' <button type="button" class="pp-lk" data-ff="reler">Tentar de novo</button>') + '</div>';
+    if (!D || !D.itens) h += erro ? '' : '<div class="pt-k"><div class="esq"></div><div class="esq"></div></div>';
+    else h += pedir() + equipe() + (D.itens.length ? '<div class="pt-k" id="ffItens"><div class="pp-t">Meus pedidos</div>' + D.itens.map(item).join('') + '</div>' : '') + saldo();
+    T.abrir('folga', titulo(), h); if (F && D && D.itens) resposta(); if (antes) window.scrollTo(0, y);
+    if (foco && /^ff/.test(foco) && el(foco)) el(foco).focus({ preventScroll: true });
+  }
+  function ler(p) {
+    var meu = ++voo, de = M.eu();
+    return T.rpc('rh_ferias_minhas', p || {}).then(function (j) { if (meu !== voo || de !== M.eu()) return; lidoEm = Date.now(); erro = null; D = p && D ? Object.assign({}, D, j) : j; T.guardaMeu('folga_ferias', D); if (na()) pintar(); else if (!T.tela()) cartao(); },
+      function (e) { if (meu !== voo || de !== M.eu()) return; erro = e; if (na()) pintar(); });
+  }
+  function abrir() { erro = null; conf = ''; falha = ''; novo = 0; if (F && !F.dia && !F.obs) F = null; pintar(); window.scrollTo(0, 0); if (F && D && D.itens) conferir(true); ler(); }
+  function enviar() {
+    var p, k; if (indo || !F.conf || F.conf.erros.length) return; p = corpo(); if (F.chave2 !== JSON.stringify(p)) { conferir(true); return; }
+    if (F.t === 'folga' && F.conf.dias > 7 && !F.longa) { F.aviso = '<div class="pt-av" id="ffLonga">São ' + nd(F.conf.dias) + ' de folga. Tantos dias costumam ser ' + NOME[D.tipo].toLowerCase() + '.<br><button type="button" class="ff-bt" data-ff="comoferias">Pedir como ' + NOME[D.tipo].toLowerCase() + '</button><button type="button" class="ff-bt" data-ff="longa">É folga mesmo</button></div>'; resposta(); return; }
+    p.observacao = F.obs.trim(); p.quem = M.eu(); k = JSON.stringify(p); if (F.chave !== k) { F.uid = T.novoUid('fe'); F.chave = k; } p.uid = F.uid;      // o mesmo pedido reenviado leva o mesmo número; mudou, é outro
+    indo = 'enviar'; F.aviso = ''; resposta(); var f = F;
+    T.rpc('rh_ferias_pedir', p).then(function (j) { indo = ''; if (F === f) F = null; novo = j.id; if (!na()) return; pintar(); return ler().then(function () { var n = na() && M.corpo.querySelector('.ff-li.novo'); if (n) n.scrollIntoView({ block: 'center' }); }); },
+      function (e) { indo = ''; f.aviso = '<div class="pt-av r" role="alert">Não foi enviado. ' + (e.tipo === 'rede' ? 'Sem conexão: toque em "Enviar pedido" de novo, não duplica.' : e.tipo === 'pin' ? 'A sua sessão venceu.<button type="button" class="pt-b" data-pt="pin">Digitar o PIN</button>' : esc(e.message)) + '</div>'; if (na() && F === f) resposta(); });
+  }
+  function soltar(k) {
+    if (indo) return; indo = k; falha = ''; pintar();
+    T.rpc('rh_ferias_desistir', k.charAt(0) === 'p' ? { pedido: Number(k.slice(1)) } : { ausencia: Number(k.slice(1)) }).then(function () { indo = ''; conf = ''; if (na()) pintar(); return ler(); }, function (e) { indo = ''; falha = parado(e) + (e.tipo === 'pin' ? '<button type="button" class="pt-b" data-pt="pin">Digitar o PIN</button>' : ''); if (na()) pintar(); if (e.tipo === 'recusa') ler(); });
+  }
+  M.corpo.addEventListener('click', function (ev) {
+    var b = ev.target.closest && ev.target.closest('[data-ff]'), v, a; if (!b || b.disabled) return; v = b.dataset.v;
+    if (indo && b.dataset.ff !== 'abrir') return;
+    switch (b.dataset.ff) {
+      case 'abrir': abrir(); break;
+      case 'reler': erro = null; pintar(); ler(); break;
+      case 'tipo': if (F && F.t === v) break; a = F; form(v); if (a) { F.dia = a.dia; F.fim = a.parte ? a.dia : a.fim; F.obs = a.obs; } pintar(); conferir(); break;
+      case 'parte': F.parte = v === '1'; if (F.parte) F.fim = F.dia; pintar(); conferir(); break;
+      case 'comofolga': a = F; form('folga'); F.dia = a.dia; F.fim = a.fim; F.obs = a.obs; pintar(); conferir(true); break;
+      case 'comoferias': a = F; form(D.tipo); F.dia = a.dia; F.fim = a.fim; F.obs = a.obs; pintar(); conferir(true); break;
+      case 'longa': F.longa = true; F.aviso = ''; enviar(); break;
+      case 'conferir': conferir(true); break;
+      case 'enviar': enviar(); break;
+      case 'fechar': ver++; clearTimeout(relogio); F = null; pintar(); break;
+      case 'desistir': conf = b.dataset.k; falha = ''; pintar(); break;
+      case 'nao': conf = ''; falha = ''; pintar(); break;
+      case 'sim': soltar(b.dataset.k); break;
+    }
+  });
+  function lido(ev) {
+    var t = ev.target, k = { ffDia: 'dia', ffFim: 'fim', ffHi: 'hi', ffHf: 'hf', ffVen: 'ven', ffObs: 'obs' }[t.id]; if (!F || !k || F[k] === t.value) return;
+    if (k === 'dia' && F.t === 'folga' && (!F.fim || F.fim === F.dia || F.fim < t.value)) { F.fim = t.value; if (el('ffFim')) el('ffFim').value = t.value; }      // folga: o último dia acompanha o primeiro
+    F[k] = t.value; if (k === 'dia' && el('ffFim')) el('ffFim').min = t.value; if (k === 'obs') return; F.longa = false; conferir();
+  }
+  M.corpo.addEventListener('input', lido); M.corpo.addEventListener('change', lido);
+
+  window.FOLGA = { abrir: abrir, ler: ler };
+  function chegou() {
+    if (dono !== M.eu()) { D = null; F = null; lidoEm = 0; erro = null; conf = ''; indo = ''; dono = M.eu(); }
+    if (!D) D = T.meu('folga_ferias');
+    cartao(); if (Date.now() - lidoEm > 60000 && !T.semRede() && M.crachaOk(M.sessao())) { var f = function () { return ler({ resumo: true }); }; if (window.PWAIT && PWAIT.silencioso) PWAIT.silencioso(f); else f(); }
+  }
+  document.addEventListener('minha:pintou', chegou);
+  if (M.d) chegou();
+})();
+</script>
+<!-- ████ FIM HUB VNOVO820 ████ -->
 </body>
 </html>
