@@ -1230,7 +1230,7 @@ try{
   function semana(iso) { return ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'][new Date(iso + 'T12:00:00Z').getUTCDay()]; }
   function naHora(hhmm) { return new Date(dia(agora()) + 'T' + hhmm + ':00-03:00').getTime(); }
   function el(id) { return document.getElementById(id); }
-  function novoUid() { var a = new Uint8Array(16); crypto.getRandomValues(a); return 'pt' + Array.from(a).map(function (b) { return b.toString(16).padStart(2, '0'); }).join(''); }
+  function novoUid(p) { var a = new Uint8Array(16); crypto.getRandomValues(a); return (p || 'pt') + Array.from(a).map(function (b) { return b.toString(16).padStart(2, '0'); }).join(''); }
   function b64(buf) { var s = ''; new Uint8Array(buf).forEach(function (b) { s += String.fromCharCode(b); }); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
   function de64(t) { t = String(t).replace(/-/g, '+').replace(/_/g, '/'); while (t.length % 4) t += '='; return Uint8Array.from(atob(t), function (c) { return c.charCodeAt(0); }); }
   function claims() { try { var s = M.sessao(); return JSON.parse(new TextDecoder().decode(de64(s.supa_token.split('.')[1]))); } catch (e) { return {}; } }
@@ -1257,15 +1257,15 @@ try{
   }
 
   // ── a fila deste aparelho (IndexedDB). Sem IndexedDB: memória desta página, e a tela diz ──
-  function banco() {
+  function banco(nome) {
     return new Promise(function (ok, no) {
-      var q; try { q = indexedDB.open('ponto', 1); } catch (e) { return no(e); }
+      var q; try { q = indexedDB.open(nome || 'ponto', 1); } catch (e) { return no(e); }
       q.onupgradeneeded = function () { q.result.createObjectStore('fila', { keyPath: 'uid' }); };
       q.onsuccess = function () { ok(q.result); }; q.onerror = function () { no(q.error); }; q.onblocked = function () { no(new Error('fila presa')); };
     });
   }
-  async function filaOp(modo, fn) {
-    var d = await banco();
+  async function filaOp(modo, fn, nome) {
+    var d = await banco(nome);
     try { return await new Promise(function (ok, no) { var t = d.transaction('fila', modo), r = fn(t.objectStore('fila')); t.oncomplete = function () { ok(r && r.result); }; t.onerror = t.onabort = function () { no(t.error || new Error('fila')); }; }); }
     finally { d.close(); }
   }
@@ -1283,21 +1283,21 @@ try{
   }
 
   // ── o envio: a foto e depois a batida ──
-  async function mandar(x) {
-    var s = M.sessao(); if (!M.crachaOk(s)) throw Erro('pin', 'A sua sessão venceu.');
-    if (!x.subiu) {
-      var r; try { r = await comPrazo(M.url + '/storage/v1/object/ponto-midia/' + x.caminho, { method: 'POST', headers: { apikey: M.anon, Authorization: 'Bearer ' + s.supa_token, 'Content-Type': 'image/jpeg', 'x-upsert': 'false' }, body: new Blob([x.foto], { type: 'image/jpeg' }) }, 40000); }
-      catch (e) { throw Erro('rede', 'Sem conexão.'); }
-      if (!r.ok) {
-        var c = await r.text().catch(function () { return ''; });
-        if (!(r.status === 409 || /duplicate|already exists/i.test(c))) {                              // já subiu numa tentativa anterior: segue
-          if (r.status === 401 || /exp|jwt/i.test(c)) throw Erro('pin', 'A sua sessão venceu.');
-          if (r.status === 403 || /row-level|unauthorized/i.test(c)) throw Erro('recusa', 'O servidor não aceitou a foto. A sua ficha está ativa no RH?');
-          throw Erro('rede', 'A foto não subiu (' + r.status + ').');
-        }
-      }
-      x.subiu = true; await guardar(x);
+  async function subir(caminho, foto) {
+    var s = M.sessao(), r; if (!M.crachaOk(s)) throw Erro('pin', 'A sua sessão venceu.');
+    try { r = await comPrazo(M.url + '/storage/v1/object/ponto-midia/' + caminho, { method: 'POST', headers: { apikey: M.anon, Authorization: 'Bearer ' + s.supa_token, 'Content-Type': 'image/jpeg', 'x-upsert': 'false' }, body: new Blob([foto], { type: 'image/jpeg' }) }, 40000); }
+    catch (e) { throw Erro('rede', 'Sem conexão.'); }
+    if (r.ok) return;
+    var c = await r.text().catch(function () { return ''; });
+    if (!(r.status === 409 || /duplicate|already exists/i.test(c))) {                                  // já subiu numa tentativa anterior: segue
+      if (r.status === 401 || /exp|jwt/i.test(c)) throw Erro('pin', 'A sua sessão venceu.');
+      if (r.status === 403 || /row-level|unauthorized/i.test(c)) throw Erro('recusa', 'O servidor não aceitou a foto. A sua ficha está ativa no RH?');
+      throw Erro('rede', 'A foto não subiu (' + r.status + ').');
     }
+  }
+  async function mandar(x) {
+    if (!M.crachaOk(M.sessao())) throw Erro('pin', 'A sua sessão venceu.');
+    if (!x.subiu) { await subir(x.caminho, x.foto); x.subiu = true; await guardar(x); }
     var seg = Math.max(0, Math.round((Date.now() - x.toque) / 1000)), off = x.offline || seg > 590;
     if (off && !x.offline) { x.offline = true; await guardar(x); }
     var j = await rpc('rh_ponto_bater', Object.assign({}, x.p, off ? { offline: true, dif_s: Math.round(x.dif / 1000) } : { offline: false, toque_s: seg }));
@@ -1380,12 +1380,13 @@ try{
       (P && P.jornada && P.jornada.carga_min ? ' de ' + txt(P.jornada.carga_min) : '') + '</div></div>' + chips(L);
     if (P && P.hoje === hj && !P.dia_de_escala) h += '<div class="pt-av">' + (P.feriado ? 'Hoje é feriado (' + esc(P.feriado) + ').' : 'Hoje não é dia da sua escala.') + ' Se trabalhar, bata normalmente.</div>';
     if (lem) h += '<div class="pt-av r">' + lem + '</div>';
+    if (window.PONTO.pedidos) h += window.PONTO.pedidos.linha();
     if (par.length) h += '<div class="pt-av r"><b>' + (par.length === 1 ? 'Uma batida foi recusada' : par.length + ' batidas foram recusadas') + ' pelo servidor</b> e não ' + (par.length === 1 ? 'conta' : 'contam') + ': ' +
       par.map(function (x) { return br(dia(new Date(x.toque + x.dif))) + ' às ' + hm(new Date(x.toque + x.dif)); }).join(', ') + '. ' + esc(par[0].motivo || '') + '<button type="button" class="pt-b" data-pt="denovo">Tentar de novo</button></div>';
     if (pen.length) h += '<div class="pt-av">' + (M.crachaOk(M.sessao()) || semRede() ? '⏳ ' + (pen.length === 1 ? 'Uma batida guardada' : pen.length + ' batidas guardadas') + ' neste celular. Sobe sozinha quando voltar o sinal e <b>vale a hora do toque</b>.'
       : '⏳ ' + (pen.length === 1 ? 'Uma batida espera' : pen.length + ' batidas esperam') + ' o seu PIN para subir.<button type="button" class="pt-b" data-pt="pin">Digitar o PIN e enviar</button>') + '</div>';
     if (semBanco && memoria.length) h += '<div class="pt-av r">Este celular não deixou guardar a batida. <b>Não feche esta página</b> até ela subir.</div>';
-    h += '<button type="button" class="pt-b p" data-pt="registrar">Registrar ponto</button><div class="pt-s pt-c" style="margin-top:8px">' + dica + '</div><div class="pt-at"><button type="button" class="pt-b" data-pt="comprovantes">Meus comprovantes</button><div class="z">Pedidos e ajustes<small>em breve</small></div></div></div>';
+    h += '<button type="button" class="pt-b p" data-pt="registrar">Registrar ponto</button><div class="pt-s pt-c" style="margin-top:8px">' + dica + '</div><div class="pt-at"><button type="button" class="pt-b" data-pt="comprovantes">Meus comprovantes</button>' + (window.PONTO.pedidos ? '<button type="button" class="pt-b" data-pp="abrir">Pedidos e ajustes</button>' : '<div class="z">Pedidos e ajustes<small>em breve</small></div>') + '</div></div>';
     c.innerHTML = h;
   }
   function pintou() {
@@ -1445,23 +1446,23 @@ try{
   }
   // a câmera DENTRO da página (a do sistema pode fechar o navegador no Android e perder a batida); sem ela, a do sistema
   function reduzir(fonte, w, h) { return new Promise(function (ok) { var k = Math.min(1, 320 / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k); c.getContext('2d').drawImage(fonte, 0, 0, c.width, c.height); c.toBlob(ok, 'image/jpeg', 0.6); }); }
-  function doSistema() {                                                                               // o toque tem de ser no próprio botão: fora de um toque o celular não abre a câmera
+  function doSistema(op) {                                                                               // o toque tem de ser no próprio botão: fora de um toque o celular não abre a câmera
     return new Promise(function (ok) {
-      var d = document.createElement('div'); d.className = 'pt-cam'; d.innerHTML = '<p style="flex:1;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;margin:0">A câmera não abriu dentro da página. Use a câmera do celular.</p><div><button type="button" class="pt-b">Cancelar</button><label class="pt-b p">Abrir a câmera<input type="file" accept="image/*" capture="user" style="position:absolute;opacity:0;width:1px;height:1px"></label></div>';
+      var d = document.createElement('div'); d.className = 'pt-cam'; d.innerHTML = '<p style="flex:1;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;margin:0">A câmera não abriu dentro da página. Use a câmera do celular.</p><div><button type="button" class="pt-b">Cancelar</button><label class="pt-b p">Abrir a câmera<input type="file" accept="image/*" capture="' + (op && op.atras ? 'environment' : 'user') + '" style="position:absolute;opacity:0;width:1px;height:1px"></label></div>';
       document.body.appendChild(d); var fim = function (r) { d.remove(); ok(r); };
       d.querySelector('button').addEventListener('click', function () { fim(null); });
       d.querySelector('input').addEventListener('change', function () { var f = this.files && this.files[0]; if (!f) return; var im = new Image(), u = URL.createObjectURL(f);
-        im.onload = function () { reduzir(im, im.naturalWidth, im.naturalHeight).then(function (b) { URL.revokeObjectURL(u); fim(b); }); }; im.onerror = function () { URL.revokeObjectURL(u); fim(null); }; im.src = u; });
+        im.onload = function () { ((op && op.reduzir) || reduzir)(im, im.naturalWidth, im.naturalHeight).then(function (b) { URL.revokeObjectURL(u); fim(b); }); }; im.onerror = function () { URL.revokeObjectURL(u); fim(null); }; im.src = u; });
     });
   }
-  async function camera() {
-    var st; try { st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 } }, audio: false }); } catch (e) { return doSistema(); }
+  async function camera(op) {                                                                           // op = { atras, reduzir }: a do papel (atestado)
+    var st; try { st = await navigator.mediaDevices.getUserMedia({ video: op && op.atras ? { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1440 } } : { facingMode: 'user', width: { ideal: 640 } }, audio: false }); } catch (e) { return doSistema(op); }
     return new Promise(function (ok) {
-      var d = document.createElement('div'); d.className = 'pt-cam'; d.innerHTML = '<video autoplay playsinline muted></video><div><button type="button" class="pt-b">Cancelar</button><button type="button" class="pt-b p">Tirar foto</button></div>'; document.body.appendChild(d);
+      var d = document.createElement('div'); d.className = 'pt-cam' + (op && op.atras ? ' atras' : ''); d.innerHTML = '<video autoplay playsinline muted></video><div><button type="button" class="pt-b">Cancelar</button><button type="button" class="pt-b p">Tirar foto</button></div>'; document.body.appendChild(d);
       var v = d.querySelector('video'), b = d.querySelectorAll('button'); v.srcObject = st;
       var fim = function (r) { st.getTracks().forEach(function (t) { t.stop(); }); d.remove(); ok(r); };
       b[0].addEventListener('click', function () { fim(null); });
-      b[1].addEventListener('click', function () { if (!v.videoWidth) return; b[1].disabled = true; reduzir(v, v.videoWidth, v.videoHeight).then(fim); });
+      b[1].addEventListener('click', function () { if (!v.videoWidth) return; b[1].disabled = true; ((op && op.reduzir) || reduzir)(v, v.videoWidth, v.videoHeight).then(fim); });
     });
   }
   async function foto() {
@@ -1605,7 +1606,7 @@ try{
     var a = document.createElement('a'), u = URL.createObjectURL(b); a.href = u; a.download = n; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 30000);
   }
   function telaPin() {
-    R = null; abrir('pin', 'Digite o seu PIN', '<div class="pt-k"><b>Para enviar as batidas guardadas</b><input class="pt-in pin" id="ptPin" type="text" inputmode="numeric" autocomplete="off" maxlength="12" aria-label="PIN do ProperHub" placeholder="PIN"></div>' + ERRO + '<button type="button" class="pt-b p" data-pt="pinok">Continuar</button><button type="button" class="pt-b" data-pt="voltar">Voltar</button>'); el('ptPin').focus();
+    R = null; abrir('pin', 'Digite o seu PIN', '<div class="pt-k"><b>Para enviar o que está guardado e continuar</b><input class="pt-in pin" id="ptPin" type="text" inputmode="numeric" autocomplete="off" maxlength="12" aria-label="PIN do ProperHub" placeholder="PIN"></div>' + ERRO + '<button type="button" class="pt-b p" data-pt="pinok">Continuar</button><button type="button" class="pt-b" data-pt="voltar">Voltar</button>'); el('ptPin').focus();
   }
 
   M.corpo.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.id === 'ptPin') { var b = M.corpo.querySelector('[data-pt="pinok"]'); if (b && !b.disabled) pinOk(b); } });
@@ -1635,7 +1636,8 @@ try{
   });
 
   // ── a partida ──
-  window.PONTO = { enviar: enviar, pdf: pdf };
+  window.PONTO = { enviar: enviar, pdf: pdf, pedidos: null,                                             // x = as peças que o bloco dos pedidos usa
+    x: { esc: esc, br: br, el: el, rot: rot, ls: ls, meu: meu, guardaMeu: guardaMeu, agora: agora, dia: dia, semana: semana, novoUid: novoUid, semRede: semRede, Erro: Erro, rpc: rpc, filaOp: filaOp, subir: subir, camera: camera, abrir: abrir, pintarCartao: pintarCartao, tela: function () { return tela; } } };
   function tentar() { if (minhas.some(function (x) { return !x.parada; }) && !semRede() && M.crachaOk(M.sessao())) (window.PWAIT && PWAIT.silencioso ? PWAIT.silencioso(enviar) : enviar()); }
   window.addEventListener('online', function () { if (enviando) enviando.then(tentar); else tentar(); });   // o envio que estava no ar pode ter caído na queda
   document.addEventListener('visibilitychange', function () { if (!document.hidden) { tentar(); if (!tela) pintarCartao(); } });
@@ -1660,5 +1662,322 @@ try{
 })();
 </script>
 <!-- ████ FIM HUB VNOVO664 ████ -->
+
+<!-- ████ INICIO HUB VNOVO665 · 📝 PEDIDOS E AJUSTES DO PONTO (ProperCare-backlog#665, Minha área e ponto 3/6) ████ -->
+<style>
+.pp-tp{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 12px}
+.pp-tp button,.pp-x button{border:1px solid #4B5563;border-radius:10px;background:none;color:var(--text-primary);font:600 14px/1.3 inherit;font-family:inherit;padding:10px 6px;min-height:46px;cursor:pointer}
+.pp-tp button[aria-checked="true"]{background:#EE7625;border-color:#EE7625;color:#fff}
+.pp-cp{margin-bottom:12px}.pp-cp>label,.pp-cp>.r{display:block;color:var(--text-secondary);font-size:13px}
+.pp-d2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.pp-d2 .pt-b{margin-top:0}.pp-d2 .pt-in{min-width:0}
+.pt-k input.pt-in{color-scheme:dark}
+.pp-t{color:var(--text-secondary);font-size:13px;font-weight:700;margin:16px 0 8px}.pt-k .pp-t:first-child{margin-top:0}
+.pp-st{border-radius:20px;padding:2px 9px;font-size:12px;font-weight:700;white-space:nowrap;background:#374151;color:#D1D5DB}
+.pp-st.a{background:#422006;color:#FBBF24}.pp-st.o{background:#052E16;color:#86EFAC}.pp-st.r{background:#450A0A;color:#FCA5A5}
+.pp-lk{background:none;border:0;color:#FB923C;font:600 14px inherit;font-family:inherit;padding:6px 0;min-height:44px;cursor:pointer;text-align:left}
+.pt-av .pp-lk{color:inherit;text-decoration:underline;min-height:32px}
+.pp-pd p{margin:4px 0 0;overflow-wrap:anywhere}.pp-pd.novo{outline:2px solid #F59E0B}
+.pp-ft{display:flex;gap:10px;margin-bottom:8px}.pp-ft span{width:72px;text-align:center}.pp-ft img{width:72px;height:72px;object-fit:cover;border-radius:8px;background:#4B5563;display:block}
+.pp-x{display:flex;gap:10px;margin-top:8px;align-items:center;flex-wrap:wrap}
+.pt-cam.atras video{transform:none;object-fit:contain}
+</style>
+<script>
+/* 📝 PEDIDOS E AJUSTES (ProperCare-backlog#665), igual à tela da Engetap. Bloco próprio: usa as peças do bloco do ponto (PONTO.x). SQL RH_PONTO_PEDIDO ANTES. Zero GAS.
+   · Quatro pedidos: esqueci de bater, bati por engano, justificar e atestado. A batida original nunca se apaga: quem aprova o ponto decide.
+   · O pedido entra PRIMEIRO na fila do aparelho (IndexedDB, com as fotos) e só sai quando o servidor responde. Reenviar não duplica (uid).
+   · O que o servidor recusa volta para o formulário (tela aberta) ou fica na lista, dito com o motivo (enviado depois).
+   Chave de volta: localStorage ponto_pedidos_off = 1 (a fila que já existe continua subindo). */
+(function () {
+  'use strict';
+  var M = window.MINHA, T = window.PONTO && PONTO.x; if (!T || PONTO.pedidos) return;
+  var esc = T.esc, br = T.br, el = T.el, FILA = 'ponto_pedidos';
+  var TIPOS = [['esqueci', 'Esqueci de bater'], ['engano', 'Bati por engano'], ['justificar', 'Justificar'], ['atestado', 'Atestado']];
+  var FRASE = { entrada: 'a entrada', saida_almoco: 'a saída para o almoço', volta_almoco: 'a volta do almoço', saida: 'a saída', chegada_hotel: 'a chegada ao hotel', saida_hotel: 'a saída do hotel' };
+  var CURTO = { entrada: 'entrada', saida_almoco: 'almoço', volta_almoco: 'volta', saida: 'saída', chegada_hotel: 'chegada ao hotel', saida_hotel: 'saída do hotel' };
+  var D = null, lidoEm = 0, F = null, novo = '', erro = null, conf = 0, escolha = '', minhas = [], memoria = [], dias = {}, enviando = null, pintando = false;
+  function nomeTipo(k) { for (var i = 0; i < TIPOS.length; i++) if (TIPOS[i][0] === k) return TIPOS[i][1]; return k; }
+  function soma(iso, n) { return new Date(Date.parse(iso + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10); }
+  function hoje() { return T.dia(T.agora()); }
+  function mi(h) { return Number(String(h).slice(0, 2)) * 60 + Number(String(h).slice(3, 5)); }
+  function hhmm(m) { return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); }
+  function na(t) { return T.tela().indexOf(t) === 0; }
+
+  // ── a fila deste aparelho ──
+  async function guardar(x) {
+    memoria = memoria.filter(function (y) { return y.uid !== x.uid; });
+    try { await T.filaOp('readwrite', function (s) { return s.put(x); }, FILA); return true; } catch (e) { memoria.push(x); return false; }
+  }
+  async function tirar(uid) { memoria = memoria.filter(function (y) { return y.uid !== uid; }); try { await T.filaOp('readwrite', function (s) { return s.delete(uid); }, FILA); } catch (e) {} }
+  async function lerFila() {
+    var L = []; try { L = (await T.filaOp('readonly', function (s) { return s.getAll(); }, FILA)) || []; } catch (e) {}
+    minhas = L.concat(memoria).filter(function (x) { return x.quem === M.eu(); }).sort(function (a, b) { return a.criado - b.criado; });
+    var vao = minhas.filter(function (x) { return !x.parada; }).map(function (x) { return x.uid; });
+    T.ls('minha_pedidos_v1:' + M.eu(), vao.length ? { fila: vao } : null);                               // a chave que o Hub olha para subir a fila sem abrir a Minha área
+    return minhas;
+  }
+  async function mandar(x) {
+    for (var i = x.subiu; i < x.fotos.length; i++) { await T.subir(x.p.anexos[i], x.fotos[i]); x.subiu = i + 1; await guardar(x); }
+    var j = await T.rpc('rh_ponto_pedir', x.p);
+    if (j.ok === false && j.motivo === 'foto') { x.subiu = 0; await guardar(x); throw T.Erro('rede', 'A foto ainda não chegou ao servidor.'); }
+    if (j.ok !== true) throw T.Erro('recusa', j.erro || 'O servidor recusou o pedido.');
+    return j.pedido;
+  }
+  function enviar() {                                                                                  // um envio por vez; quem chama espera o mesmo
+    if (enviando) return enviando;
+    enviando = (async function () {
+      var L = await lerFila(), parou = null, foi = 0;
+      for (var i = 0; i < L.length; i++) {
+        var x = L[i]; if (x.parada) continue;
+        try {
+          var p = await mandar(x); await tirar(x.uid); foi++;
+          if (D && x.quem === M.eu()) { D.pedidos = [p].concat((D.pedidos || []).filter(function (y) { return y.uid !== p.uid; })); T.guardaMeu('ponto_pedidos', D); }
+        } catch (e) {
+          if (e.tipo === 'recusa') { x.parada = true; x.motivo = e.message; await guardar(x); continue; }
+          parou = e.tipo || 'rede'; break;
+        }
+      }
+      await lerFila(); if (foi) carregar(); return parou;
+    })().catch(function () { return 'rede'; }).then(function (r) { enviando = null; refeito(); return r; });
+    return enviando;
+  }
+  function refeito() { if (na('pedidos')) lista(); else T.pintarCartao(); }
+
+  // ── ler do servidor (e mostrar a última leitura enquanto isso) ──
+  var lendo = null;
+  function carregar() {
+    if (lendo) return lendo;
+    lendo = T.rpc('rh_ponto_meus_pedidos', {}).then(function (j) { D = j; lidoEm = Date.now(); erro = null; dias = {}; T.guardaMeu('ponto_pedidos', j); }, function (e) { erro = e; })
+      .then(function () { lendo = null; refeito(); });
+    return lendo;
+  }
+  function naFila(dia) { return minhas.some(function (x) { return !x.parada && x.p.dia <= dia && (x.p.dia_fim || x.p.dia) >= dia; }); }
+  function faltando() { return ((D && D.faltando) || []).filter(function (d) { return d.dia < hoje() && !naFila(d.dia); }); }
+  // qual batida faltou, pelos horários e pela escala; sem certeza, fica para a pessoa escolher (a mesma conta da Engetap)
+  function sugere(hs, J) {
+    var n = hs.length, nada = function (f) { return { tipo: '', frase: f }; };
+    if (n === 0) return { tipo: 'entrada', frase: 'a entrada' };
+    if (n % 2 === 0) return nada('uma batida');
+    if (n !== 3 || !J || !J.entrada) return nada(n === 1 ? 'mais de uma batida' : 'uma batida');
+    var a = mi(hs[0]), b = mi(hs[1]), c = mi(hs[2]), ent = mi(J.entrada), sai = mi(J.saida), alm = Number(J.almoco_min) || 60, cedo = a <= ent + 120, fim = c >= sai - 60;
+    if (cedo && fim) return nada('a saída ou a volta do almoço');
+    if (cedo && c - b <= alm + 60) return { tipo: 'saida', frase: 'a saída' };
+    if (fim && a > ent + 120 && b - a <= alm + 60) return { tipo: 'entrada', frase: 'a entrada' };
+    return nada('uma batida');
+  }
+  function valem(L) { return (L || []).filter(function (b) { return b.conta !== false && !/hotel/.test(b.tipo); }).map(function (b) { return b.h; }); }
+  function parte(hs, J) {                                                                              // o pedaço do dia sem batida, para o atestado de horas
+    if (!hs.length || !J || !J.entrada) return null; var u = hs[hs.length - 1];
+    if (mi(hs[0]) - mi(J.entrada) > 10) return [J.entrada, hs[0]];
+    return mi(J.saida) - mi(u) > 10 ? [u, J.saida] : null;
+  }
+
+  // ── no cartão da Minha área ──
+  function linha() {
+    var L = faltando(), h = '', d = L[0], pen = minhas.filter(function (x) { return !x.parada; }).length, par = minhas.length - pen;
+    if (d) h += '<div class="pt-av r">' + (d.batidas.length ? 'Faltou uma batida ' : 'Nenhuma batida ') + (d.dia === soma(hoje(), -1) ? 'ontem (' + br(d.dia) + ')' : 'em ' + br(d.dia)) + (L.length > 1 ? ' e em mais ' + (L.length === 2 ? '1 dia' : (L.length - 1) + ' dias') : '') +
+      '. <button type="button" class="pp-lk" data-pp="' + (L.length > 1 ? 'abrir' : 'falta') + '" data-dia="' + d.dia + '">Pedir ajuste</button></div>';
+    if (pen) h += '<div class="pt-av">' + guardados(pen) + '</div>';
+    if (par) h += '<div class="pt-av r">' + (par === 1 ? 'Um pedido não foi aceito' : par + ' pedidos não foram aceitos') + '. <button type="button" class="pp-lk" data-pp="abrir">Ver por quê</button></div>';
+    return h;
+  }
+  function guardados(n) {
+    var t = (n === 1 ? '1 pedido guardado' : n + ' pedidos guardados') + ' no celular, ';
+    if (!T.semRede() && !M.crachaOk(M.sessao())) return t + 'esperando o seu PIN.<button type="button" class="pt-b" data-pt="pin">Digitar o PIN e enviar</button>';
+    return t + (enviando && !T.semRede() ? 'enviando…' : 'esperando sinal. ' + (n === 1 ? 'Sobe sozinho.' : 'Sobem sozinhos.')) + (memoria.length ? ' <b>Este celular não deixou guardar: não feche esta página até subir.</b>' : '');
+  }
+
+  // ── a lista ──
+  var ST = { aguardando: ['aguardando', 'a'], aprovado: ['aprovado', 'o'], recusado: ['recusado', 'r'], cancelado: ['cancelado', ''] };
+  function titulo(x) {
+    return br(x.dia) + (x.dia_fim && x.dia_fim !== x.dia ? ' a ' + br(x.dia_fim) : '') + ' · ' + nomeTipo(x.tipo) + (x.hora ? ' · ' + esc(T.rot(x.tipo_batida).toLowerCase()) + ' ' + esc(x.hora) : '') + (x.hora_ini ? ' · ' + esc(x.hora_ini) + ' às ' + esc(x.hora_fim) : '');
+  }
+  function cartao(x) {
+    var s = ST[x.situacao] || [x.situacao, ''], n = x.uid === novo;
+    return '<div class="pt-k pp-pd' + (n ? ' novo' : '') + '"' + (n ? ' id="ppNovo"' : '') + '><div class="pt-l"><b>' + titulo(x) + '</b><span class="pp-st ' + s[1] + '">' + (n && x.situacao === 'aguardando' ? 'enviado · ' : '') + esc(s[0]) + '</span></div><p class="pt-s">“' + esc(x.texto) + '”</p>' +
+      (x.resposta ? '<p>Resposta: ' + esc(x.resposta) + '</p>' : '') + (x.decisao ? '<p>' + (x.decisao === 'banco' ? 'As horas saem do banco.' : 'As horas foram abonadas.') + '</p>' : '') +
+      (x.desfeito_em ? '<p>O RH desfez: a batida voltou a valer. “' + esc(x.desfeito_motivo) + '”</p>' : '') +
+      (x.situacao === 'aguardando' ? (conf === x.id ? '<div class="pp-x"><span>Cancelar este pedido?</span><button type="button" data-pp="cancelar" data-id="' + Number(x.id) + '">Sim, cancelar</button><button type="button" data-pp="naocanc">Não</button></div>' : '<button type="button" class="pp-lk" data-pp="conf" data-id="' + Number(x.id) + '">Cancelar o pedido</button>') : '') +
+      (x.situacao === 'recusado' ? '<button type="button" class="pp-lk" data-pp="denovo" data-uid="' + esc(x.uid) + '">Pedir de novo</button>' : '') + '</div>';
+  }
+  function lista(rolar) {
+    var L = faltando(), P = (D && D.pedidos) || [], par = minhas.filter(function (x) { return x.parada; }), pen = minhas.length - par.length, y = window.scrollY, h = '';
+    if (erro) h += '<div class="pt-av">' + (erro.tipo === 'pin' ? 'A sua sessão venceu.' + (D ? ' O que aparece é da última leitura.' : '') + '<button type="button" class="pt-b" data-pt="pin">Digitar o PIN</button>'
+      : (D ? 'Sem conexão: o que aparece é da última leitura.' : 'Não abriu agora. ' + esc(erro.message)) + ' <button type="button" class="pp-lk" data-pp="reler">Tentar de novo</button>') + '</div>';
+    if (!D) { T.abrir('pedidos', 'Pedidos e ajustes', h + (erro ? '' : '<div class="pt-k"><div class="esq"></div><div class="esq"></div></div>') + (pen ? '<div class="pt-av">' + guardados(pen) + '</div>' : '')); return; }
+    if (L.length) h += '<div class="pt-k"><div class="pp-t">Faltando batida · ' + (L.length === 1 ? '1 dia' : L.length + ' dias') + '</div>' + L.map(function (d) {
+      var hs = valem(d.batidas), J = D.jornada || {};
+      return '<button type="button" class="pt-lin" data-pp="falta" data-dia="' + d.dia + '"><span><b>' + br(d.dia) + '</b> ' + T.semana(d.dia).slice(0, 3) + '</span><span style="flex:1">' + (hs.length ? esc(hs.join(' · ')) + ', falta ' + sugere(hs, J).frase : 'sem nenhuma batida') +
+        '<br><span class="pt-s">seu horário: ' + esc(J.entrada) + ' às ' + esc(J.saida) + '</span></span><span class="pt-s">›</span></button>' +
+        (escolha === d.dia ? '<div class="pp-x" style="margin:0 0 12px"><span class="pt-s" style="width:100%">O que aconteceu nesse dia?</span><button type="button" data-pp="novo" data-tipo="esqueci" data-dia="' + d.dia + '">Esqueci de bater</button><button type="button" data-pp="novo" data-tipo="justificar" data-dia="' + d.dia + '">Justificar</button><button type="button" data-pp="novo" data-tipo="atestado" data-dia="' + d.dia + '">Atestado</button></div>' : '');
+    }).join('') + '</div>';
+    h += '<button type="button" class="pt-b p" style="margin-top:0" data-pp="novo">Novo pedido</button><div class="pp-t">Meus pedidos</div>';
+    if (pen) h += '<div class="pt-av" role="status">' + guardados(pen) + '</div>';
+    par.forEach(function (x) { h += '<div class="pt-k pp-pd" style="border-color:#EF4444"><div class="pt-l"><b>' + titulo(x.p) + '</b><span class="pp-st r">não aceito</span></div><p>' + esc(x.motivo) + '</p><p class="pt-s">“' + esc(x.p.texto) + '”</p><div class="pp-x"><button type="button" data-pp="refazer" data-uid="' + x.uid + '">Corrigir</button><button type="button" data-pp="descartar" data-uid="' + x.uid + '">Descartar</button></div></div>'; });
+    h += P.map(cartao).join('') || (pen || par.length ? '' : '<div class="pt-s pt-c">Nenhum pedido nos últimos 60 dias.</div>');
+    var antes = na('pedidos'); T.abrir('pedidos', 'Pedidos e ajustes', h);
+    if (rolar && el('ppNovo')) el('ppNovo').scrollIntoView({ block: 'center' }); else if (antes) window.scrollTo(0, y);
+  }
+  function abrir() { novo = ''; conf = 0; escolha = ''; fecharForm(); T.abrir('pedidos', 'Pedidos e ajustes', ''); lista(); if (Date.now() - lidoEm > 15000 || erro) carregar(); }
+
+  // ── o formulário ──
+  function fecharForm() { if (F) F.fotos.forEach(function (f) { URL.revokeObjectURL(f.url); }); F = null; }
+  function motivos() { return ((D && D.motivos) || []).filter(function (m) { return m.tipo === F.tipo; }); }
+  function padrao() { var m = motivos().filter(function (x) { return x.categoria === F.motivo; })[0]; return m ? m.texto.replace('{batida}', FRASE[F.tb] || 'a batida') : ''; }
+  function novoForm(tipo, dia, mais) {
+    fecharForm(); F = Object.assign({ tipo: tipo || 'esqueci', dia: dia || hoje(), modo: 'ate', dia_fim: '', dias: '', hi: '', hf: '', tb: '', hora: '', bu: '', motivo: '', texto: '', mexeu: false, hotel: false, fotos: [], escolheu: false, erro: '' }, mais || {});
+    F.hotel = F.hotel || /hotel/.test(F.tb); form(); verDia(); window.scrollTo(0, 0);
+  }
+  function fimDe() { var n = Number(F.dias); return F.tipo !== 'atestado' ? F.dia : (F.modo === 'dias' ? (n >= 1 && n <= 61 ? soma(F.dia, n - 1) : '') : (F.dia_fim || F.dia)); }
+  function umDia() { return F.modo === 'dias' ? !(Number(F.dias) > 1) : !(F.dia_fim > F.dia); }
+  function ler() { if (!F) return; [['ppDia', 'dia'], ['ppAte', 'dia_fim'], ['ppDias', 'dias'], ['ppHi', 'hi'], ['ppHf', 'hf'], ['ppTb', 'tb'], ['ppHora', 'hora'], ['ppMot', 'motivo'], ['ppTxt', 'texto']].forEach(function (k) { var e = el(k[0]); if (e) F[k[1]] = e.value; }); }
+  function campo(id, r, c) { return '<div class="pp-cp"><label for="' + id + '">' + r + '</label>' + c + '</div>'; }
+  function opc(v, r, a) { return '<option value="' + esc(v) + '"' + (v === a ? ' selected' : '') + '>' + esc(r) + '</option>'; }
+  function radios(L, at, k) { return '<div class="pp-tp" role="radiogroup">' + L.map(function (t) { return '<button type="button" role="radio" data-pp="' + k + '" data-v="' + esc(t[0]) + '" aria-checked="' + (t[0] === at) + '">' + esc(t[1]) + '</button>'; }).join('') + '</div>'; }
+  function form() {
+    var at = F.tipo === 'atestado', d = dias[F.dia], J = (D && D.jornada) || {}, ms = motivos(), h, vd = d && d.batidas ? d.batidas.filter(function (b) { return b.conta; }) : null, foco = document.activeElement && document.activeElement.id, y = window.scrollY;
+    if (!ms.some(function (m) { return m.categoria === F.motivo; })) F.motivo = ms.length ? ms[0].categoria : '';
+    if (!F.mexeu) F.texto = padrao();
+    h = '<div class="pt-k"><div class="pp-t">Novo pedido</div>' + radios(TIPOS, F.tipo, 'tipo') + campo('ppDia', at ? 'De' : 'Dia', '<input class="pt-in" type="date" id="ppDia" min="' + ((D && D.desde) || '') + '" max="' + hoje() + '" value="' + esc(F.dia) + '">');
+    if (at) {
+      h += radios([['ate', 'Até o dia'], ['dias', 'Quantidade de dias']], F.modo, 'modo');
+      h += F.modo === 'ate' ? campo('ppAte', 'Até', '<input class="pt-in" type="date" id="ppAte" min="' + esc(F.dia) + '" max="' + soma(F.dia || hoje(), 60) + '" value="' + esc(F.dia_fim || F.dia) + '">')
+        : campo('ppDias', 'Quantos dias', '<input class="pt-in" type="number" inputmode="numeric" min="1" max="61" id="ppDias" value="' + esc(F.dias) + '">');
+      h += '<div class="pt-s" id="ppConta" style="margin:-4px 0 12px">' + conta() + '</div>';
+    }
+    h += '<div style="margin:0 0 12px" id="ppBat"><span class="pt-s">Batidas do dia</span><br><b>' + (vd ? (vd.length ? vd.map(function (b) { return esc(b.h); }).join(' · ') : 'nenhuma') : (d && d.erro ? '<span class="pt-s">aparecem com internet</span>' : '…')) + '</b>' + jaTem() + '</div>';
+    if (F.tipo === 'esqueci') {
+      var L = [['entrada', 'Entrada'], ['saida_almoco', 'Saída para o almoço'], ['volta_almoco', 'Volta do almoço'], ['saida', 'Saída']].concat(F.hotel ? [['chegada_hotel', 'Chegada ao hotel'], ['saida_hotel', 'Saída do hotel']] : []), hr = F.tb === 'entrada' ? J.entrada : F.tb === 'saida' ? J.saida : '';
+      h += campo('ppTb', 'Qual batida faltou', '<select id="ppTb">' + opc('', 'Escolha', F.tb) + L.map(function (t) { return opc(t[0], t[1], F.tb); }).join('') + '</select>') + (F.hotel ? '' : '<button type="button" class="pp-lk" style="margin:-12px 0 4px" data-pp="hotel">mais opções (hotel)</button>') +
+        campo('ppHora', 'Horário em que você bateria', '<input class="pt-in" type="time" id="ppHora" value="' + esc(F.hora) + '">') + (hr && hr !== F.hora ? '<button type="button" class="pp-lk" style="margin:-12px 0 4px" data-pp="usar" data-v="' + esc(hr) + '">usar o seu horário: ' + esc(hr) + '</button>' : '');
+    } else if (F.tipo === 'engano') {
+      h += '<div class="pt-s" style="margin-bottom:6px">Qual batida foi por engano</div>' + (vd && vd.length ? radios(vd.map(function (b) { return [b.uid, b.h + ' ' + (CURTO[b.tipo] || '')]; }), F.bu, 'bu') : '<div class="pt-s" style="margin-bottom:12px">' + (vd ? 'Nenhuma batida que conta nesse dia.' : 'Escolha o dia com internet para ver as batidas.') + '</div>') +
+        '<div class="pt-s" style="margin:-4px 0 12px">A batida não é apagada: se for aprovado, ela sai da conta das horas.</div>';
+    } else if (at) {
+      var sg = vd ? parte(valem(vd), J) : null;
+      h += '<div class="pp-cp" id="ppParte"' + (umDia() ? '' : ' style="display:none"') + '><span class="r">Parte do dia (em branco se foi o dia todo)</span><div class="pp-d2"><input class="pt-in" type="time" id="ppHi" aria-label="Das" value="' + esc(F.hi) + '"><input class="pt-in" type="time" id="ppHf" aria-label="Até" value="' + esc(F.hf) + '"></div>' +
+        (sg && !(F.hi === sg[0] && F.hf === sg[1]) ? '<button type="button" class="pp-lk" data-pp="parte" data-v="' + esc(sg.join('|')) + '">usar das ' + esc(sg[0]) + ' às ' + esc(sg[1]) + ', pelas suas batidas</button>' : '') + '</div>';
+      h += '<div class="pp-ft">' + F.fotos.map(function (f, i) { return '<span><img alt="Foto ' + (i + 1) + ' do atestado" src="' + f.url + '"><button type="button" class="pp-lk" data-pp="tira" data-i="' + i + '" aria-label="Tirar a foto ' + (i + 1) + '">tirar</button></span>'; }).join('') + '</div>' +
+        (F.fotos.length < 3 ? '<div class="pp-d2"><button type="button" class="pt-b" data-pp="camera">Câmera</button><label class="pt-b" style="position:relative">Galeria<input type="file" accept="image/*" multiple id="ppGal" style="position:absolute;opacity:0;inset:0;width:100%"></label></div>' : '') + '<div class="pt-s" style="margin:8px 0 12px">Até 3 fotos. Só você e quem aprova o ponto veem.</div>';
+    }
+    h += campo('ppMot', 'Motivo', '<select id="ppMot">' + ms.map(function (m) { return opc(m.categoria, m.categoria, F.motivo); }).join('') + '</select>') + campo('ppTxt', 'Texto (pode mudar antes de enviar)', '<textarea id="ppTxt" rows="3" maxlength="600">' + esc(F.texto) + '</textarea>') +
+      '<div class="pt-av r" id="ptErro" role="alert"' + (F.erro ? '' : ' style="display:none"') + '>' + esc(F.erro) + '</div><button type="button" class="pt-b p" data-pp="enviar"' + (F.indo ? ' disabled' : '') + '>' + (F.indo ? 'Enviando…' : 'Enviar pedido') + '</button><button type="button" class="pt-b" data-pp="fechar">Fechar</button></div>';
+    pintando = true; try { T.abrir('pedir', 'Pedidos e ajustes', h); } finally { pintando = false; } window.scrollTo(0, y);   // trocar a tela com um campo em foco dispara o change dele
+    if (foco && /^pp/.test(foco) && el(foco)) el(foco).focus({ preventScroll: true });
+  }
+  function conta() { var n = Number(F.dias), f = fimDe(); return F.modo !== 'dias' || !F.dias ? '' : (!f ? 'De 1 a 61 dias.' : n === 1 ? '1 dia: ' + br(F.dia) + '.' : n + ' dias: de ' + br(F.dia) + ' a ' + br(f) + ' (corridos, contando o primeiro).'); }
+  function aviso() { var a = el('ptErro'); if (a) a.style.display = F.erro ? '' : 'none'; }
+  function acerta() { if (el('ppConta')) el('ppConta').textContent = conta(); if (el('ppParte')) el('ppParte').style.display = umDia() ? '' : 'none'; }
+  function jaTem() {
+    var L = ((D && D.pedidos) || []).filter(function (x) { return x.situacao === 'aguardando' && x.dia <= F.dia && x.dia_fim >= F.dia; });
+    return L.length ? '<div class="pt-av">Já tem pedido aguardando para este dia: ' + L.map(function (x) { return nomeTipo(x.tipo).toLowerCase() + (x.hora ? ', ' + esc(T.rot(x.tipo_batida).toLowerCase()) + ' ' + esc(x.hora) : ''); }).join('; ') + '.</div>' : '';
+  }
+  function verDia() {                                                                                  // as batidas do dia escolhido e, no esqueci, qual parece faltar
+    var f = F, d = f.dia; if (!d) return;
+    function chegou() { if (F !== f || f.dia !== d || !na('pedir')) return; ler(); var b = dias[d]; if (b.batidas && f.tipo === 'esqueci' && !f.escolheu && !f.tb && d < hoje()) f.tb = sugere(valem(b.batidas), D && D.jornada).tipo; form(); }
+    if (dias[d] && !dias[d].erro) return chegou();
+    T.rpc('rh_ponto_meus_pedidos', { dia: d }).then(function (j) { dias[d] = j; }, function (e) { dias[d] = { erro: e.message }; }).then(chegou);
+  }
+  function falha(t, id) { F.erro = t; form(); var a = el('ptErro'); a.scrollIntoView({ block: 'nearest' }); if (id && el(id)) el(id).focus(); }
+  async function mandarForm() {
+    ler(); var f = F, u = T.novoUid('pp'), p, fim = fimDe(), t = f.texto.trim(); if (f.indo) return;
+    if (!f.dia) return falha('Escolha o dia.', 'ppDia');
+    if (f.tipo === 'esqueci' && !f.tb) return falha('Escolha qual batida faltou.', 'ppTb');
+    if (f.tipo === 'esqueci' && !f.hora) return falha('Diga o horário em que você bateria.', 'ppHora');
+    if (f.tipo === 'engano' && !f.bu) return falha('Toque na batida que foi por engano.');
+    if (f.tipo === 'atestado' && !fim) return falha('Informe quantos dias, de 1 a 61.', 'ppDias');
+    if (f.tipo === 'atestado' && fim < f.dia) return falha('O último dia é antes do primeiro.', 'ppAte');
+    if (f.tipo === 'atestado' && umDia() && (!f.hi !== !f.hf || (f.hi && f.hf <= f.hi))) return falha('Parte do dia: preencha de e até, nessa ordem.', 'ppHi');
+    if (f.tipo === 'atestado' && !f.fotos.length) return falha('Tire ou escolha a foto do atestado.');
+    if (!f.motivo) return falha('Os motivos ainda não carregaram. Abra esta tela uma vez com internet.');
+    if (t.length < 3) return falha('Escreva o que aconteceu.', 'ppTxt');
+    p = { uid: u, tipo: f.tipo, dia: f.dia, motivo: f.motivo, texto: t };
+    if (f.tipo === 'esqueci') { p.tipo_batida = f.tb; p.hora = f.hora; }
+    if (f.tipo === 'engano') p.batida_uid = f.bu;
+    if (f.tipo === 'atestado') { p.dia_fim = fim; if (umDia() && f.hi) { p.hora_ini = f.hi; p.hora_fim = f.hf; } p.anexos = f.fotos.map(function (x, i) { return D.pasta + '/' + hoje().slice(0, 7) + '/' + u + '-' + (i + 1) + '.jpg'; }); }
+    f.indo = true; f.erro = ''; form();
+    var x = { uid: u, quem: M.eu(), criado: Date.now(), p: p, fotos: f.tipo === 'atestado' ? f.fotos.map(function (y) { return y.buf; }) : [], subiu: 0 };
+    await guardar(x); if (enviando) await enviando; await enviar();
+    var y = minhas.filter(function (z) { return z.uid === u; })[0];
+    if (F !== f || !na('pedir')) return;                                                               // a pessoa saiu da tela: a fila cuida do resto
+    f.indo = false;
+    if (y && y.parada) { await tirar(u); await lerFila(); if (F === f) falha(y.motivo); return; }
+    if (f.refaz) { await tirar(f.refaz); await lerFila(); }
+    fecharForm(); novo = u; lista(true);
+  }
+  // a foto do papel precisa dar para ler: lado maior de 1.600 px, diminuindo até caber nos 300 KB do servidor
+  async function reduzir(fonte, w, h) {
+    var lado = 1600, q = 0.75, b = null;
+    for (var i = 0; i < 8; i++) {
+      var k = Math.min(1, lado / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k); c.getContext('2d').drawImage(fonte, 0, 0, c.width, c.height);
+      b = await new Promise(function (ok) { c.toBlob(ok, 'image/jpeg', q); }); if (b && b.size <= 295000) return b;
+      if (q > 0.5) q -= 0.12; else lado = Math.round(lado * 0.8);
+    }
+    return null;
+  }
+  async function porFoto(f, b) { if (F !== f) return; if (!b) return falha('Não deu para usar essa foto. Tente outra.'); if (f.fotos.length < 3) { f.fotos.push({ buf: await b.arrayBuffer(), url: URL.createObjectURL(b) }); f.erro = ''; } }
+  function doArquivo(a) {
+    return new Promise(function (ok) { var im = new Image(), u = URL.createObjectURL(a), fim = function (b) { URL.revokeObjectURL(u); ok(b); };
+      im.onload = function () { reduzir(im, im.naturalWidth, im.naturalHeight).then(fim, function () { fim(null); }); }; im.onerror = function () { fim(null); }; im.src = u; });
+  }
+
+  M.corpo.addEventListener('click', async function (ev) {
+    var b = ev.target.closest && ev.target.closest('[data-pp]'); if (!b || b.disabled) return; var v = b.dataset.v, x, f = F;
+    if (na('pedir')) ler();
+    switch (b.dataset.pp) {
+      case 'abrir': abrir(); break;
+      case 'reler': erro = null; lista(); carregar(); break;
+      case 'falta':
+        x = faltando().filter(function (d) { return d.dia === b.dataset.dia; })[0]; if (!x) { abrir(); break; }
+        if (x.batidas.length) novoForm('esqueci', x.dia); else { if (!na('pedidos')) abrir(); escolha = escolha === x.dia ? '' : x.dia; lista(); } break;
+      case 'novo': novoForm(b.dataset.tipo, b.dataset.dia); break;
+      case 'conf': conf = Number(b.dataset.id); lista(); break;
+      case 'naocanc': conf = 0; lista(); break;
+      case 'cancelar': b.disabled = true;
+        try { x = (await T.rpc('rh_ponto_pedido_cancelar', { id: b.dataset.id })).pedido; D.pedidos = D.pedidos.map(function (y) { return y.uid === x.uid ? x : y; }); conf = 0; if (na('pedidos')) lista(); carregar(); }
+        catch (e) { conf = 0; erro = e.tipo === 'pin' ? e : null; if (na('pedidos')) { lista(); if (e.tipo !== 'pin') M.corpo.insertAdjacentHTML('afterbegin', '<div class="pt-av r" role="alert">Não foi cancelado. ' + esc(e.message) + '</div>'); window.scrollTo(0, 0); } } break;
+      case 'denovo': x = D.pedidos.filter(function (y) { return y.uid === b.dataset.uid; })[0]; if (x) novoForm(x.tipo, x.dia < D.desde ? hoje() : x.dia, { tb: x.tipo === 'esqueci' ? x.tipo_batida : '', escolheu: true }); break;
+      case 'refazer': x = minhas.filter(function (y) { return y.uid === b.dataset.uid; })[0]; if (!x) break;
+        var p = x.p; novoForm(p.tipo, p.dia, { tb: p.tipo_batida || '', hora: p.hora || '', bu: p.batida_uid || '', dia_fim: p.dia_fim || '', hi: p.hora_ini || '', hf: p.hora_fim || '', motivo: p.motivo, texto: p.texto, mexeu: true, escolheu: true, refaz: x.uid,
+          fotos: x.fotos.map(function (z) { return { buf: z, url: URL.createObjectURL(new Blob([z], { type: 'image/jpeg' })) }; }) }); break;
+      case 'descartar': await tirar(b.dataset.uid); await lerFila(); if (na('pedidos')) lista(); break;
+      case 'fechar': fecharForm(); lista(); break;
+      case 'tipo': F.tipo = v; F.mexeu = false; F.motivo = ''; F.erro = ''; form(); verDia(); break;
+      case 'modo': F.modo = v; form(); break;
+      case 'bu': F.bu = v; F.erro = ''; form(); break;
+      case 'hotel': F.hotel = true; form(); break;
+      case 'usar': F.hora = v; F.erro = ''; form(); break;
+      case 'parte': F.hi = v.split('|')[0]; F.hf = v.split('|')[1]; form(); break;
+      case 'tira': URL.revokeObjectURL(F.fotos[Number(b.dataset.i)].url); F.fotos.splice(Number(b.dataset.i), 1); form(); break;
+      case 'camera': x = await T.camera({ atras: true, reduzir: reduzir }); if (x && F === f) { await porFoto(f, x); if (F === f && !f.erro) form(); } break;
+      case 'enviar': mandarForm(); break;
+    }
+  });
+  M.corpo.addEventListener('change', async function (ev) {
+    if (pintando || !F || !na('pedir') || !/^pp/.test(ev.target.id)) return; var id = ev.target.id, f = F;
+    if (id === 'ppGal') { ler(); var A = Array.prototype.slice.call(ev.target.files || []); f.erro = ''; for (var i = 0; i < A.length && f.fotos.length < 3; i++) await porFoto(f, await doArquivo(A[i])); if (F === f && !f.erro) { ler(); form(); } return; }
+    var era = F.dia; ler(); F.erro = ''; aviso();
+    if (id === 'ppDia') { if (F.dia_fim === era || F.dia_fim < F.dia) F.dia_fim = ''; /* o "Até" de um dia só acompanha o "De" */ if (!F.escolheu) F.tb = ''; F.bu = ''; form(); verDia(); }
+    else if (id === 'ppTb') { F.escolheu = true; form(); } else if (id === 'ppMot') { F.mexeu = false; form(); } else acerta();                    // os outros não redesenham: o toque em Enviar que tirou o foco do campo não pode se perder
+  });
+  M.corpo.addEventListener('input', function (ev) { if (!F) return; if (ev.target.id === 'ppTxt') F.mexeu = true; if (ev.target.id === 'ppDias') { F.dias = ev.target.value; acerta(); } });
+
+  // ── a partida ──
+  function tentar() { if (minhas.some(function (x) { return !x.parada; }) && !T.semRede() && M.crachaOk(M.sessao())) (window.PWAIT && PWAIT.silencioso ? PWAIT.silencioso(enviar) : enviar()); }
+  window.addEventListener('online', function () { if (enviando) enviando.then(tentar); else tentar(); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) tentar(); });
+  setInterval(tentar, 30000);
+  var off = false; try { off = localStorage.getItem('ponto_pedidos_off') === '1' || localStorage.getItem('ponto_off') === '1'; } catch (e) {}
+  if (off) { lerFila().then(tentar); return; }
+  PONTO.pedidos = { linha: linha, enviar: enviar };
+  function chegou(d) {
+    var f = (d && d.ficha) || {}; if (!f.bate_ponto || f.vinculo !== 'clt') return;
+    fecharForm(); if (!D) D = T.meu('ponto_pedidos');
+    lerFila().then(function () { T.pintarCartao(); tentar(); if (Date.now() - lidoEm > 60000 && !T.semRede() && M.crachaOk(M.sessao())) (window.PWAIT && PWAIT.silencioso ? PWAIT.silencioso(carregar) : carregar()); });
+  }
+  document.addEventListener('minha:pintou', function (ev) { chegou(ev.detail); });
+  if (M.d) chegou(M.d);
+})();
+</script>
+<!-- ████ FIM HUB VNOVO665 ████ -->
 </body>
 </html>
