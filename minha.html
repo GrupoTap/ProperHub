@@ -1351,9 +1351,9 @@ try{
   function almoco() { return Number(P && P.jornada && P.jornada.almoco_min) || 60; }
   function lembrete(L) {
     if (!P || !P.jornada || P.hoje !== dia(agora()) || !P.dia_de_escala || L.some(function (b) { return b.fila; })) return '';
-    var lim = Number((P.limites || {}).lembrete_min) || 15, ag = agora().getTime(), J = P.jornada, u = L[L.length - 1];
+    var lim = Number((P.limites || {}).lembrete_min) || 15, ag = agora().getTime(), J = P.janela || P.jornada, u = L[L.length - 1];                 // janela: o horário de quem está fora em parte do dia (#666)
     if (!L.length && ag > naHora(J.entrada) + lim * 6e4) return 'Você ainda não registrou a entrada de hoje (horário ' + esc(J.entrada) + ').';
-    if (u && u.tipo === 'saida_almoco' && minuto(ag) - minuto(u.t) >= almoco() + lim) return 'Você saiu para o almoço às ' + u.h + ' e já se passaram ' + txt(minuto(ag) - minuto(u.t)) + '. Registrou a volta?';
+    if (u && u.tipo === 'saida_almoco' && !J.encerra && minuto(ag) - minuto(u.t) >= almoco() + lim) return 'Você saiu para o almoço às ' + u.h + ' e já se passaram ' + txt(minuto(ag) - minuto(u.t)) + '. Registrou a volta?';
     if (L.length % 2 && ag > naHora(J.saida) + lim * 6e4) return 'O horário de saída era ' + esc(J.saida) + '. Já registrou a saída?';
     return '';
   }
@@ -2073,21 +2073,23 @@ window.ESPELHO = window.ESPELHO || (function () {
       while (larg(a, tam, n) > max) { var k = a.length - 1; while (k > 1 && larg(a.slice(0, k), tam, n) > max) k--; L.push(a.slice(0, k)); a = a.slice(k); } });
     if (a) L.push(a); return L;
   }
+  function cabe(s, tam, min, max, n) { s = String(s || ''); while (tam > min && larg(s, tam, n) > max) tam -= 0.5; if (larg(s, tam, n) > max) { while (s.length > 1 && larg(s + '…', tam, n) > max) s = s.slice(0, -1); s += '…'; } return [s, tam]; }   // encolhe a letra até caber; se nem assim, corta com reticências
   var CINZA = '0.36 0.4 0.44', PRETO = '0.08 0.09 0.11', VERDE = '0.12 0.48 0.3', VERM = '0.71 0.14 0.09';
   function pdf(j) {
     var pg = [], c = '', y = 0, X0 = 36, X1 = 559, t = j.totais, B = j.banco, P = j.pessoa, E = j.empresa, atual = j.mes === String(j.hoje).slice(0, 7), ez = t.dias_ez > 0 && !t.dias_aqui;
     function tx(s, x, yy, tam, o) { o = o || {}; var v = win(s).replace(/([\\()])/g, '\\$1'), xx = o.d ? x - larg(s, tam, o.n) : x; c += 'BT /' + (o.n ? 'F2' : 'F1') + ' ' + tam + ' Tf ' + (o.c || PRETO) + ' rg ' + xx.toFixed(2) + ' ' + yy.toFixed(2) + ' Td (' + v + ') Tj ET\n'; }
     function ret(x, yy, w, h, cor, borda) { c += borda ? cor + ' RG 0.7 w ' + x + ' ' + yy.toFixed(2) + ' ' + w + ' ' + h + ' re S\n' : cor + ' rg ' + x + ' ' + yy.toFixed(2) + ' ' + w + ' ' + h.toFixed(2) + ' re f\n'; }
     function traco(yy, a, b, cor, g) { c += cor + ' RG ' + g + ' w ' + a + ' ' + yy.toFixed(2) + ' m ' + b + ' ' + yy.toFixed(2) + ' l S\n'; }
+    function nm(s, x, yy, tam, min, max, n) { var q = cabe(s, tam, min, max, n); tx(q[0], x, yy, q[1], { n: n }); }
     function cor(v) { return v > 0 ? VERDE : v < 0 ? VERM : PRETO; }
     function cab() { ret(X0, y - 14, X1 - X0, 14, '0.12 0.16 0.22'); [['Dia', 40], ['Entrada', 98], ['Almoço', 138], ['Volta', 178], ['Saída', 218], ['Feitas', 294, 1], ['Saldo', 341, 1], ['Banco', 390, 1], ['Observação', 398]].forEach(function (h) { tx(h[0], h[1], y - 10, 7.5, { n: 1, d: h[2], c: '1 1 1' }); }); y -= 14; }
     function folha() { if (c) pg.push(c); c = ''; y = 806; }
     folha();
-    tx(linhas(E.nome || 'Empresa', 12, 270, 1)[0], X0, y - 10, 12, { n: 1 }); tx('ESPELHO DE PONTO', X1, y - 6, 14, { n: 1, d: 1 }); tx(mes(j.mes) + (atual ? ' · até ' + br(j.hoje) : ''), X1, y - 19, 8.5, { d: 1 });
+    nm(E.nome || 'Empresa', X0, y - 10, 12, 9, 300, 1); tx('ESPELHO DE PONTO', X1, y - 6, 14, { n: 1, d: 1 }); tx(mes(j.mes) + (atual ? ' · até ' + br(j.hoje) : ''), X1, y - 19, 8.5, { d: 1 });
     traco(y - 27, X0, X1, '0.93 0.46 0.15', 1.6); y -= 35;
-    [[X0, 'EMPRESA', E.nome || '—', ['CNPJ ' + cnpj(E.cnpj)].concat(linhas(E.endereco || '', 8, 240).slice(0, 2))], [301, 'FUNCIONÁRIO', P.nome, [(P.cargo ? P.cargo + ' · ' : '') + 'CPF ' + cpf(P.cpf)].concat(linhas(jornada(j.jornada), 8, 240).slice(0, 2))]].forEach(function (k) {
-      ret(k[0], y - 57, 258, 57, '0.82 0.84 0.87', 1); tx(k[1], k[0] + 7, y - 11, 6.5, { n: 1, c: CINZA }); tx(linhas(k[2], 10, 244, 1)[0], k[0] + 7, y - 23, 10, { n: 1 }); k[3].forEach(function (s, i) { tx(linhas(s, 8, 244)[0], k[0] + 7, y - 34 - i * 10, 8); }); });
-    y -= 64;
+    [[X0, 'EMPRESA', E.nome || '—', ['CNPJ ' + cnpj(E.cnpj)].concat(linhas(E.endereco || '', 8, 240).slice(0, 2))], [301, 'FUNCIONÁRIO', P.nome, ['CPF ' + cpf(P.cpf), P.cargo || ''].concat(linhas(jornada(j.jornada), 8, 240).slice(0, 2)).filter(Boolean)]].forEach(function (k) {
+      ret(k[0], y - 67, 258, 67, '0.82 0.84 0.87', 1); tx(k[1], k[0] + 7, y - 11, 6.5, { n: 1, c: CINZA }); nm(k[2], k[0] + 7, y - 23, 10, 7, 244, 1); k[3].forEach(function (s, i) { nm(s, k[0] + 7, y - 34 - i * 10, 8, 6, 244); }); });
+    y -= 74;
     var fim = B ? B.fim : null, K = ez ? [['TRABALHADAS', hm(t.feitas)], ['BANCO NO MÊS, NO EZPOINT', sal(t.saldo), t.saldo], ['FALTAS', String(t.faltas)]]
       : [['TRABALHADAS', hm(t.feitas)], ['PREVISTAS', hm(t.previstas)], ['SALDO DO MÊS', sal(t.saldo), t.saldo], ['BANCO', fim == null ? (B ? '—' : 'sem acordo') : sal(fim), fim], ['DOMINGO E FERIADO', hm(t.extra)], ['BATIDA FALTANDO', t.faltando + (t.faltando === 1 ? ' dia' : ' dias')]];
     var w = (X1 - X0 - 7 * (K.length - 1)) / K.length; K.forEach(function (k, i) { var x = +(X0 + i * (w + 7)).toFixed(2); ret(x, y - 31, +w.toFixed(2), 31, '0.82 0.84 0.87', 1); tx(k[0], x + 6, y - 11, 6.2, { n: 1, c: CINZA }); tx(k[1], x + 6, y - 24, 10.5, { n: 1, c: cor(k[2] || 0) }); });
@@ -2109,7 +2111,7 @@ window.ESPELHO = window.ESPELHO || (function () {
     if (y - 12 - R.length * 9 - 62 < 30) folha();
     y -= 12; R.forEach(function (s) { tx(s, X0, y, 7, { c: CINZA }); y -= 9; });
     y -= 34; traco(y, X0, 280, PRETO, 0.8); traco(y, 315, X1, PRETO, 0.8);
-    tx(linhas(P.nome, 8.5, 240)[0], X0, y - 11, 8.5); tx('Funcionário', X0, y - 21, 8, { c: CINZA }); tx(linhas(E.nome || '—', 8.5, 240)[0], 315, y - 11, 8.5); tx('Empresa', 315, y - 21, 8, { c: CINZA });
+    nm(P.nome, X0, y - 11, 8.5, 6, 240); tx('Funcionário', X0, y - 21, 8, { c: CINZA }); nm(E.nome || '—', 315, y - 11, 8.5, 6, 240); tx('Empresa', 315, y - 21, 8, { c: CINZA });
     pg.push(c);
     var o = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[' + pg.map(function (x, i) { return (5 + i * 2) + ' 0 R'; }).join(' ') + ']/Count ' + pg.length + '>>', '<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>', '<</Type/Font/Subtype/Type1/BaseFont/Helvetica-Bold/Encoding/WinAnsiEncoding>>'], s = '%PDF-1.4\n', pos = [];
     pg.forEach(function (x, i) { if (pg.length > 1) x += 'BT /F1 7 Tf ' + CINZA + ' rg 500 20 Td (' + win('Folha ' + (i + 1) + ' de ' + pg.length) + ') Tj ET\n'; o.push('<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 3 0 R/F2 4 0 R>>>>/Contents ' + (6 + i * 2) + ' 0 R>>', '<</Length ' + x.length + '>>\nstream\n' + x + 'endstream'); });
