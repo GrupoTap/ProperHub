@@ -2071,7 +2071,7 @@ try{
         '<div class="pt-s">Confirmando, você declara que recebeu o EPI e a orientação de uso.</div>' + bt('recebi', e.situacao === 'conferindo' ? 'Confirmar com o PIN' : 'Recebi: digital ou PIN', 1, e.id) + (e.situacao === 'nao_recebi' ? '' : bt('nao', 'Não recebi', 0, e.id)) + '</div>'; }).join(''));
     h += '<button type="button" class="pt-b p" style="margin:0 0 14px" data-ps="pedir">Pedir EPI</button>';
     if (D.pedidos.length) h += cartao('Meus pedidos', D.pedidos.map(function (x) {
-      var s = x.situacao === 'aguardando' ? st('a', 'aguardando o escritório') : x.situacao === 'recusado' ? st('r', 'recusado') : x.situacao === 'cancelado' ? st('', 'cancelado por você') : x.entrega === 'assinada' ? st('o', 'entregue e confirmado') : x.entrega === 'cancelada' ? st('', 'entrega cancelada pelo RH') : st('a', 'entregue, falta você confirmar');
+      var s = x.situacao === 'aguardando' ? st('a', 'aguardando o escritório') : x.situacao === 'recusado' ? st('r', 'recusado') : x.situacao === 'cancelado' ? st('', 'cancelado por você') : x.entrega === 'assinada' ? st('o', 'entregue e confirmado') : x.entrega === 'cancelada' ? st('', 'entrega cancelada pelo RH') : x.entrega === 'nao_recebi' ? st('r', 'você avisou que não recebeu') : st('a', 'entregue, falta você confirmar');
       return linha(esc(x.epi) + (x.tamanho ? ' (' + esc(x.tamanho) + ')' : ''), esc(x.motivo.toLowerCase()) + ' · pedido em ' + quando(x.pedido_em), s, (x.texto ? '<p class="pt-s">“' + esc(x.texto) + '”</p>' : '') + (x.resposta ? '<p>Resposta: ' + esc(x.resposta) + '</p>' : '') +
         (x.situacao !== 'aguardando' ? '' : conf === x.id ? '<div class="pt-s" style="margin-top:8px">Cancelar este pedido?</div><div class="pt-at">' + bt('cancela', 'Sim, cancelar', 0, x.id) + bt('fica', 'Não') + '</div>' : lk('cancelar', 'Cancelar o pedido', x.id))).replace('class="ps-i"', 'class="ps-i"' + (novo === x.id ? ' id="psNovo" style="outline:2px solid #F59E0B;outline-offset:2px;border-radius:8px"' : '')); }).join(''));
     var vistos = {}, C = []; ((D.ficha && D.ficha.entregas) || []).slice().reverse().forEach(function (e) { e.itens.forEach(function (i) { if (i.devolvido_em || vistos[i.item]) return; vistos[i.item] = 1; C.push([e, i]); }); });
@@ -2100,10 +2100,10 @@ try{
   }
   function resumo(e) { return e.itens.map(function (i) { return linha(epi(i), (i.tamanho ? 'tam. ' + esc(i.tamanho) + ' · ' : '') + 'entregue em ' + T.br(e.data)); }).join(''); }
   function telaNao(e) { T.abrir('seguranca', 'Segurança', cartao('Não recebi', resumo(e) + cp('O que aconteceu', 'psTxt', '<textarea class="pt-in" id="psTxt" rows="2" maxlength="300"></textarea>') + ERRO + bt('avisar', 'Avisar o RH', 1) + bt('voltar', 'Voltar') + '<div class="pt-s" style="margin-top:8px">A entrega não entra na sua ficha.</div>')); el('psTxt').focus(); }
-  function telaConfirmar(e, pin) {
+  function telaConfirmar(e, pin, quieto) {
     T.abrir('seguranca', 'Segurança', cartao('Confirme que é você', resumo(e) + '<div class="pt-s">Confirmando, você declara que recebeu o EPI e a orientação de uso.</div>' + ERRO +
       (pin ? '<input class="pt-in pin" id="psPin" type="text" inputmode="numeric" autocomplete="off" maxlength="12" aria-label="PIN do ProperHub" placeholder="PIN">' + bt('pinok', 'Confirmar com o PIN', 1) + (T.digitalAqui() ? bt('digital', 'Usar a digital') : '') : bt('digital', 'Usar a digital', 1) + bt('usarpin', 'Digitar o PIN')) + bt('voltar', 'Voltar')));
-    if (pin) el('psPin').focus();
+    if (pin && !quieto) el('psPin').focus();
   }
 
   // ── gravar: uma de cada vez; erro fica na tela, com o digitado ──
@@ -2141,7 +2141,7 @@ try{
     } catch (x) { trava(false); if (F === f) { telaConfirmar(e, true); erro('A digital não foi lida. Use o PIN.'); } return; }
     trava(false); if (F === f) assina('digital', { credencial: d.credencial, auth: T.b64(a.response.authenticatorData), cliente: T.b64(a.response.clientDataJSON), assinatura: T.b64(a.response.signature) });
   }
-  function recebi(e) { F = { t: 'conf', e: e, ref: T.novoUid('ep') }; if (Date.now() - pinEm < 5 * 6e4 && M.crachaOk(M.sessao())) return assina('pin'); telaConfirmar(e, e.situacao === 'conferindo' || !T.digitalAqui()); }
+  function recebi(e) { F = { t: 'conf', e: e, ref: T.novoUid('ep') }; if (Date.now() - pinEm < 5 * 6e4 && M.crachaOk(M.sessao())) { telaConfirmar(e, true, true); assina('pin'); return; } telaConfirmar(e, e.situacao === 'conferindo' || !T.digitalAqui()); }
 
   // ── arquivos ──
   async function baixar(b, n) {
@@ -2169,9 +2169,9 @@ try{
       case 'usarpin': telaConfirmar(F.e, true); break;
       case 'pinok': pinOk(); break;
       case 'digital': digital(); break;
-      case 'pedir': F = { t: 'pedir', uid: T.novoUid('sp'), item: '', tamanho: '', motivo: '', texto: '' }; telaPedir(); break;
+      case 'pedir': F = { t: 'pedir', uid: T.novoUid('sp'), quem: M.eu(), item: '', tamanho: '', motivo: '', texto: '' }; telaPedir(); break;
       case 'enviar': r = oEpi(); if (!r) { erro('Escolha o EPI.'); return; } if (r.medida && !F.tamanho) { erro('Escolha o tamanho.'); return; } if (!F.motivo) { erro('Escolha por que está pedindo.'); return; }
-        e = F; r = await mandar('rh_seg_pedir', { uid: F.uid, item: F.item, tamanho: r.medida ? F.tamanho : '', motivo: F.motivo, texto: F.texto }); if (r && F === e) { D.pedidos = [r.pedido].concat(D.pedidos.filter(function (x) { return x.id !== r.pedido.id; })); feito(r.pedido.id); } break;
+        e = F; r = await mandar('rh_seg_pedir', { uid: F.uid, quem: F.quem, item: F.item, tamanho: r.medida ? F.tamanho : '', motivo: F.motivo, texto: F.texto }); if (r && F === e) { D.pedidos = [r.pedido].concat(D.pedidos.filter(function (x) { return x.id !== r.pedido.id; })); feito(r.pedido.id); } break;
       case 'cancelar': conf = Number(id); pagina(); break;
       case 'fica': conf = 0; pagina(); break;
       case 'cancela': if (indo) return; trava(true); try { voo++; r = await T.rpc('rh_seg_pedir', { cancelar: Number(id) }); D.pedidos = D.pedidos.map(function (x) { return x.id === r.pedido.id ? r.pedido : x; }); conf = 0; falhou = ''; } catch (x) { conf = 0; falhou = x.tipo === 'pin' ? 'pin' : fala(x); } indo = false; if (T.tela() === 'seguranca') pagina(); if (!falhou) carregar(); break;
