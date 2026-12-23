@@ -2310,7 +2310,7 @@ window.ESPELHO = window.ESPELHO || (function () {
   function corpo() { return { tipo: F.t, dia: F.dia, dia_fim: F.parte ? F.dia : F.fim || F.dia, hora_ini: F.parte ? F.hi : '', hora_fim: F.parte ? F.hf : '', vender: F.t === 'ferias' ? String(F.ven).trim() : '' }; }
   function pronto() { return !!(F.dia && (!F.parte || (F.hi && F.hf)) && (F.t === 'folga' || F.fim)); }
   function conferir(ja) {                                                                               // o banco confere enquanto a pessoa escolhe
-    clearTimeout(relogio); F.conf = null; F.erro = null; F.aviso = ''; var meu = ++ver, f = F, p;
+    clearTimeout(relogio); F.conf = null; F.erro = null; F.aviso = ''; F.espera = false; var meu = ++ver, f = F, p;
     if (!pronto()) { resposta(); return; }
     p = corpo(); if (p.dia_fim < p.dia) { F.erro = { tipo: 'recusa', message: 'O último dia vem antes do primeiro.' }; resposta(); return; }
     F.espera = true; resposta();
