@@ -1694,7 +1694,7 @@ try{
   var TIPOS = [['esqueci', 'Esqueci de bater'], ['engano', 'Bati por engano'], ['justificar', 'Justificar'], ['atestado', 'Atestado']];
   var FRASE = { entrada: 'a entrada', saida_almoco: 'a saída para o almoço', volta_almoco: 'a volta do almoço', saida: 'a saída', chegada_hotel: 'a chegada ao hotel', saida_hotel: 'a saída do hotel' };
   var CURTO = { entrada: 'entrada', saida_almoco: 'almoço', volta_almoco: 'volta', saida: 'saída', chegada_hotel: 'chegada ao hotel', saida_hotel: 'saída do hotel' };
-  var D = null, lidoEm = 0, F = null, novo = '', erro = null, conf = 0, escolha = '', minhas = [], memoria = [], dias = {}, enviando = null, pintando = false;
+  var D = null, lidoEm = 0, F = null, novo = '', erro = null, conf = 0, escolha = '', minhas = [], memoria = [], dias = {}, enviando = null, pintando = false, dono = '', tropeco = null;
   function nomeTipo(k) { for (var i = 0; i < TIPOS.length; i++) if (TIPOS[i][0] === k) return TIPOS[i][1]; return k; }
   function soma(iso, n) { return new Date(Date.parse(iso + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10); }
   function hoje() { return T.dia(T.agora()); }
@@ -1710,11 +1710,13 @@ try{
   async function tirar(uid) { memoria = memoria.filter(function (y) { return y.uid !== uid; }); try { await T.filaOp('readwrite', function (s) { return s.delete(uid); }, FILA); } catch (e) {} }
   async function lerFila() {
     var L = []; try { L = (await T.filaOp('readonly', function (s) { return s.getAll(); }, FILA)) || []; } catch (e) {}
-    minhas = L.concat(memoria).filter(function (x) { return x.quem === M.eu(); }).sort(function (a, b) { return a.criado - b.criado; });
+    var refeitos = [].concat.apply([], L.concat(memoria).map(function (x) { return x.refaz || []; }));                     // o recusado que já foi corrigido some quando o novo entra na fila
+    minhas = L.concat(memoria).filter(function (x) { return x.quem === M.eu() && refeitos.indexOf(x.uid) < 0; }).sort(function (a, b) { return a.criado - b.criado; });
     var vao = minhas.filter(function (x) { return !x.parada; }).map(function (x) { return x.uid; });
     T.ls('minha_pedidos_v1:' + M.eu(), vao.length ? { fila: vao } : null);                               // a chave que o Hub olha para subir a fila sem abrir a Minha área
     return minhas;
   }
+  async function tirarCom(x) { for (var i = 0, L = [x.uid].concat(x.refaz || []); i < L.length; i++) await tirar(L[i]); }
   async function mandar(x) {
     for (var i = x.subiu; i < x.fotos.length; i++) { await T.subir(x.p.anexos[i], x.fotos[i]); x.subiu = i + 1; await guardar(x); }
     var j = await T.rpc('rh_ponto_pedir', x.p);
@@ -1729,11 +1731,11 @@ try{
       for (var i = 0; i < L.length; i++) {
         var x = L[i]; if (x.parada) continue;
         try {
-          var p = await mandar(x); await tirar(x.uid); foi++;
+          var p = await mandar(x); await tirarCom(x); foi++; tropeco = null;
           if (D && x.quem === M.eu()) { D.pedidos = [p].concat((D.pedidos || []).filter(function (y) { return y.uid !== p.uid; })); T.guardaMeu('ponto_pedidos', D); }
         } catch (e) {
-          if (e.tipo === 'recusa') { x.parada = true; x.motivo = e.message; await guardar(x); continue; }
-          parou = e.tipo || 'rede'; break;
+          if (e.tipo === 'recusa') { x.parada = true; x.motivo = e.message; await guardar(x); tropeco = null; continue; }
+          parou = e.tipo || 'rede'; tropeco = { tipo: parou, cracha: (M.sessao() || {}).supa_token, frase: /^O servidor/.test(e.message || '') }; break;
         }
       }
       await lerFila(); if (foi) carregar(); return parou;
@@ -1746,7 +1748,7 @@ try{
   var lendo = null;
   function carregar() {
     if (lendo) return lendo;
-    lendo = T.rpc('rh_ponto_meus_pedidos', {}).then(function (j) { D = j; lidoEm = Date.now(); erro = null; dias = {}; T.guardaMeu('ponto_pedidos', j); }, function (e) { erro = e; })
+    var de = M.eu(); lendo = T.rpc('rh_ponto_meus_pedidos', {}).then(function (j) { if (de !== M.eu()) return; D = j; lidoEm = Date.now(); erro = null; dias = {}; T.guardaMeu('ponto_pedidos', j); }, function (e) { erro = e; })
       .then(function () { lendo = null; refeito(); });
     return lendo;
   }
@@ -1780,10 +1782,11 @@ try{
     if (par) h += '<div class="pt-av r">' + (par === 1 ? 'Um pedido não foi aceito' : par + ' pedidos não foram aceitos') + '. <button type="button" class="pp-lk" data-pp="abrir">Ver por quê</button></div>';
     return h;
   }
+  function querPin() { var s = M.sessao(); return !M.crachaOk(s) || !!(tropeco && tropeco.tipo === 'pin' && tropeco.cracha === s.supa_token); }   // venceu aqui, ou o servidor não aceitou este crachá
   function guardados(n) {
     var t = (n === 1 ? '1 pedido guardado' : n + ' pedidos guardados') + ' no celular, ';
-    if (!T.semRede() && !M.crachaOk(M.sessao())) return t + 'esperando o seu PIN.<button type="button" class="pt-b" data-pt="pin">Digitar o PIN e enviar</button>';
-    return t + (enviando && !T.semRede() ? 'enviando…' : 'esperando sinal. ' + (n === 1 ? 'Sobe sozinho.' : 'Sobem sozinhos.')) + (memoria.length ? ' <b>Este celular não deixou guardar: não feche esta página até subir.</b>' : '');
+    if (!T.semRede() && querPin()) return t + 'esperando o seu PIN.<button type="button" class="pt-b" data-pt="pin">Digitar o PIN e enviar</button>';
+    return t + (enviando && !T.semRede() ? 'enviando…' : (!T.semRede() && tropeco && tropeco.frase ? 'o servidor não respondeu. ' : 'esperando sinal. ') + (n === 1 ? 'Sobe sozinho' : 'Sobem sozinhos') + ' com a Minha área aberta.') + (memoria.length ? ' <b>Este celular não deixou guardar: não feche esta página até subir.</b>' : '');
   }
 
   // ── a lista ──
@@ -1799,11 +1802,14 @@ try{
       (x.situacao === 'aguardando' ? (conf === x.id ? '<div class="pp-x"><span>Cancelar este pedido?</span><button type="button" data-pp="cancelar" data-id="' + Number(x.id) + '">Sim, cancelar</button><button type="button" data-pp="naocanc">Não</button></div>' : '<button type="button" class="pp-lk" data-pp="conf" data-id="' + Number(x.id) + '">Cancelar o pedido</button>') : '') +
       (x.situacao === 'recusado' ? '<button type="button" class="pp-lk" data-pp="denovo" data-uid="' + esc(x.uid) + '">Pedir de novo</button>' : '') + '</div>';
   }
+  function naoAceito(x) {
+    return '<div class="pt-k pp-pd" style="border-color:#EF4444"><div class="pt-l"><b>' + titulo(x.p) + '</b><span class="pp-st r">não aceito</span></div><p>' + esc(x.motivo) + '</p><p class="pt-s">“' + esc(x.p.texto) + '”</p><div class="pp-x"><button type="button" data-pp="refazer" data-uid="' + x.uid + '">Corrigir</button><button type="button" data-pp="descartar" data-uid="' + x.uid + '">Descartar</button></div></div>';
+  }
   function lista(rolar) {
     var L = faltando(), P = (D && D.pedidos) || [], par = minhas.filter(function (x) { return x.parada; }), pen = minhas.length - par.length, y = window.scrollY, h = '';
     if (erro) h += '<div class="pt-av">' + (erro.tipo === 'pin' ? 'A sua sessão venceu.' + (D ? ' O que aparece é da última leitura.' : '') + '<button type="button" class="pt-b" data-pt="pin">Digitar o PIN</button>'
-      : (D ? 'Sem conexão: o que aparece é da última leitura.' : 'Não abriu agora. ' + esc(erro.message)) + ' <button type="button" class="pp-lk" data-pp="reler">Tentar de novo</button>') + '</div>';
-    if (!D) { T.abrir('pedidos', 'Pedidos e ajustes', h + (erro ? '' : '<div class="pt-k"><div class="esq"></div><div class="esq"></div></div>') + (pen ? '<div class="pt-av">' + guardados(pen) + '</div>' : '')); return; }
+      : (D ? (erro.tipo === 'recusa' || /^O servidor/.test(erro.message) ? esc(erro.message) : 'Sem conexão.') + ' O que aparece é da última leitura.' : 'Não abriu agora. ' + esc(erro.message)) + ' <button type="button" class="pp-lk" data-pp="reler">Tentar de novo</button>') + '</div>';
+    if (!D) { T.abrir('pedidos', 'Pedidos e ajustes', h + (erro ? '' : '<div class="pt-k"><div class="esq"></div><div class="esq"></div></div>') + (pen ? '<div class="pt-av">' + guardados(pen) + '</div>' : '') + par.map(naoAceito).join('')); return; }
     if (L.length) h += '<div class="pt-k"><div class="pp-t">Faltando batida · ' + (L.length === 1 ? '1 dia' : L.length + ' dias') + '</div>' + L.map(function (d) {
       var hs = valem(d.batidas), J = D.jornada || {};
       return '<button type="button" class="pt-lin" data-pp="falta" data-dia="' + d.dia + '"><span><b>' + br(d.dia) + '</b> ' + T.semana(d.dia).slice(0, 3) + '</span><span style="flex:1">' + (hs.length ? esc(hs.join(' · ')) + ', falta ' + sugere(hs, J).frase : 'sem nenhuma batida') +
@@ -1812,7 +1818,7 @@ try{
     }).join('') + '</div>';
     h += '<button type="button" class="pt-b p" style="margin-top:0" data-pp="novo">Novo pedido</button><div class="pp-t">Meus pedidos</div>';
     if (pen) h += '<div class="pt-av" role="status">' + guardados(pen) + '</div>';
-    par.forEach(function (x) { h += '<div class="pt-k pp-pd" style="border-color:#EF4444"><div class="pt-l"><b>' + titulo(x.p) + '</b><span class="pp-st r">não aceito</span></div><p>' + esc(x.motivo) + '</p><p class="pt-s">“' + esc(x.p.texto) + '”</p><div class="pp-x"><button type="button" data-pp="refazer" data-uid="' + x.uid + '">Corrigir</button><button type="button" data-pp="descartar" data-uid="' + x.uid + '">Descartar</button></div></div>'; });
+    h += par.map(naoAceito).join('');
     h += P.map(cartao).join('') || (pen || par.length ? '' : '<div class="pt-s pt-c">Nenhum pedido nos últimos 60 dias.</div>');
     var antes = na('pedidos'); T.abrir('pedidos', 'Pedidos e ajustes', h);
     if (rolar && el('ppNovo')) el('ppNovo').scrollIntoView({ block: 'center' }); else if (antes) window.scrollTo(0, y);
@@ -1824,7 +1830,7 @@ try{
   function motivos() { return ((D && D.motivos) || []).filter(function (m) { return m.tipo === F.tipo; }); }
   function padrao() { var m = motivos().filter(function (x) { return x.categoria === F.motivo; })[0]; return m ? m.texto.replace('{batida}', FRASE[F.tb] || 'a batida') : ''; }
   function novoForm(tipo, dia, mais) {
-    fecharForm(); F = Object.assign({ tipo: tipo || 'esqueci', dia: dia || hoje(), modo: 'ate', dia_fim: '', dias: '', hi: '', hf: '', tb: '', hora: '', bu: '', motivo: '', texto: '', mexeu: false, hotel: false, fotos: [], escolheu: false, erro: '' }, mais || {});
+    fecharForm(); F = Object.assign({ tipo: tipo || 'esqueci', dia: dia || hoje(), modo: 'ate', dia_fim: '', dias: '', hi: '', hf: '', tb: '', hora: '', bu: '', motivo: '', texto: '', mexeu: false, hotel: false, fotos: [], prep: false, quem: M.eu(), escolheu: false, erro: '' }, mais || {});
     F.hotel = F.hotel || /hotel/.test(F.tb); form(); verDia(); window.scrollTo(0, 0);
   }
   function fimDe() { var n = Number(F.dias); return F.tipo !== 'atestado' ? F.dia : (F.modo === 'dias' ? (n >= 1 && n <= 61 ? soma(F.dia, n - 1) : '') : (F.dia_fim || F.dia)); }
@@ -1860,7 +1866,7 @@ try{
         (F.fotos.length < 3 ? '<div class="pp-d2"><button type="button" class="pt-b" data-pp="camera">Câmera</button><label class="pt-b" style="position:relative">Galeria<input type="file" accept="image/*" multiple id="ppGal" style="position:absolute;opacity:0;inset:0;width:100%"></label></div>' : '') + '<div class="pt-s" style="margin:8px 0 12px">Até 3 fotos. Só você e quem aprova o ponto veem.</div>';
     }
     h += campo('ppMot', 'Motivo', '<select id="ppMot">' + ms.map(function (m) { return opc(m.categoria, m.categoria, F.motivo); }).join('') + '</select>') + campo('ppTxt', 'Texto (pode mudar antes de enviar)', '<textarea id="ppTxt" rows="3" maxlength="600">' + esc(F.texto) + '</textarea>') +
-      '<div class="pt-av r" id="ptErro" role="alert"' + (F.erro ? '' : ' style="display:none"') + '>' + esc(F.erro) + '</div><button type="button" class="pt-b p" data-pp="enviar"' + (F.indo ? ' disabled' : '') + '>' + (F.indo ? 'Enviando…' : 'Enviar pedido') + '</button><button type="button" class="pt-b" data-pp="fechar">Fechar</button></div>';
+      '<div class="pt-av r" id="ptErro" role="alert"' + (F.erro ? '' : ' style="display:none"') + '>' + esc(F.erro) + '</div><button type="button" class="pt-b p" data-pp="enviar"' + (F.indo || F.prep ? ' disabled' : '') + '>' + (F.indo ? 'Enviando…' : F.prep ? 'Preparando as fotos…' : 'Enviar pedido') + '</button><button type="button" class="pt-b" data-pp="fechar">Fechar</button></div>';
     pintando = true; try { T.abrir('pedir', 'Pedidos e ajustes', h); } finally { pintando = false; } window.scrollTo(0, y);   // trocar a tela com um campo em foco dispara o change dele
     if (foco && /^pp/.test(foco) && el(foco)) el(foco).focus({ preventScroll: true });
   }
@@ -1879,7 +1885,8 @@ try{
   }
   function falha(t, id) { F.erro = t; form(); var a = el('ptErro'); a.scrollIntoView({ block: 'nearest' }); if (id && el(id)) el(id).focus(); }
   async function mandarForm() {
-    ler(); var f = F, u = T.novoUid('pp'), p, fim = fimDe(), t = f.texto.trim(); if (f.indo) return;
+    ler(); var f = F, u = T.novoUid('pp'), p, fim = fimDe(), t = f.texto.trim(); if (f.indo || f.prep) return;
+    if (f.quem !== M.eu()) { fecharForm(); return abrir(); }                                                // outra pessoa entrou neste aparelho no meio do pedido
     if (!f.dia) return falha('Escolha o dia.', 'ppDia');
     if (f.tipo === 'esqueci' && !f.tb) return falha('Escolha qual batida faltou.', 'ppTb');
     if (f.tipo === 'esqueci' && !f.hora) return falha('Diga o horário em que você bateria.', 'ppHora');
@@ -1895,13 +1902,12 @@ try{
     if (f.tipo === 'engano') p.batida_uid = f.bu;
     if (f.tipo === 'atestado') { p.dia_fim = fim; if (umDia() && f.hi) { p.hora_ini = f.hi; p.hora_fim = f.hf; } p.anexos = f.fotos.map(function (x, i) { return D.pasta + '/' + hoje().slice(0, 7) + '/' + u + '-' + (i + 1) + '.jpg'; }); }
     f.indo = true; f.erro = ''; form();
-    var x = { uid: u, quem: M.eu(), criado: Date.now(), p: p, fotos: f.tipo === 'atestado' ? f.fotos.map(function (y) { return y.buf; }) : [], subiu: 0 };
+    var x = { uid: u, quem: M.eu(), criado: Date.now(), p: p, fotos: f.tipo === 'atestado' ? f.fotos.map(function (y) { return y.buf; }) : [], subiu: 0, refaz: f.refaz || [] };
     await guardar(x); if (enviando) await enviando; await enviar();
     var y = minhas.filter(function (z) { return z.uid === u; })[0];
     if (F !== f || !na('pedir')) return;                                                               // a pessoa saiu da tela: a fila cuida do resto
     f.indo = false;
     if (y && y.parada) { await tirar(u); await lerFila(); if (F === f) falha(y.motivo); return; }
-    if (f.refaz) { await tirar(f.refaz); await lerFila(); }
     fecharForm(); novo = u; lista(true);
   }
   // a foto do papel precisa dar para ler: lado maior de 1.600 px, diminuindo até caber nos 300 KB do servidor
@@ -1914,7 +1920,14 @@ try{
     }
     return null;
   }
-  async function porFoto(f, b) { if (F !== f) return; if (!b) return falha('Não deu para usar essa foto. Tente outra.'); if (f.fotos.length < 3) { f.fotos.push({ buf: await b.arrayBuffer(), url: URL.createObjectURL(b) }); f.erro = ''; } }
+  async function porFotos(f, L) {                                                                       // L: funções que devolvem a foto pronta. Enviar fica travado até a última
+    if (F !== f || f.prep) return; ler(); f.prep = true; f.erro = ''; form(); var ruins = 0;
+    for (var i = 0; i < L.length && f.fotos.length < 3; i++) {
+      var b = null, a = null; try { b = await L[i](); a = b && await b.arrayBuffer(); } catch (e) {}
+      if (F !== f) return; if (a) f.fotos.push({ buf: a, url: URL.createObjectURL(b) }); else ruins++;
+    }
+    f.prep = false; f.erro = ruins ? (ruins === 1 ? 'Uma foto não pôde ser usada.' : ruins + ' fotos não puderam ser usadas.') + ' Tente outra.' : ''; if (na('pedir')) { ler(); form(); }
+  }
   function doArquivo(a) {
     return new Promise(function (ok) { var im = new Image(), u = URL.createObjectURL(a), fim = function (b) { URL.revokeObjectURL(u); ok(b); };
       im.onload = function () { reduzir(im, im.naturalWidth, im.naturalHeight).then(fim, function () { fim(null); }); }; im.onerror = function () { fim(null); }; im.src = u; });
@@ -1937,9 +1950,9 @@ try{
         catch (e) { conf = 0; erro = e.tipo === 'pin' ? e : null; if (na('pedidos')) { lista(); if (e.tipo !== 'pin') M.corpo.insertAdjacentHTML('afterbegin', '<div class="pt-av r" role="alert">Não foi cancelado. ' + esc(e.message) + '</div>'); window.scrollTo(0, 0); } } break;
       case 'denovo': x = D.pedidos.filter(function (y) { return y.uid === b.dataset.uid; })[0]; if (x) novoForm(x.tipo, x.dia < D.desde ? hoje() : x.dia, { tb: x.tipo === 'esqueci' ? x.tipo_batida : '', escolheu: true }); break;
       case 'refazer': x = minhas.filter(function (y) { return y.uid === b.dataset.uid; })[0]; if (!x) break;
-        var p = x.p; novoForm(p.tipo, p.dia, { tb: p.tipo_batida || '', hora: p.hora || '', bu: p.batida_uid || '', dia_fim: p.dia_fim || '', hi: p.hora_ini || '', hf: p.hora_fim || '', motivo: p.motivo, texto: p.texto, mexeu: true, escolheu: true, refaz: x.uid,
+        var p = x.p; novoForm(p.tipo, p.dia, { tb: p.tipo_batida || '', hora: p.hora || '', bu: p.batida_uid || '', dia_fim: p.dia_fim || '', hi: p.hora_ini || '', hf: p.hora_fim || '', motivo: p.motivo, texto: p.texto, mexeu: true, escolheu: true, refaz: [x.uid].concat(x.refaz || []),
           fotos: x.fotos.map(function (z) { return { buf: z, url: URL.createObjectURL(new Blob([z], { type: 'image/jpeg' })) }; }) }); break;
-      case 'descartar': await tirar(b.dataset.uid); await lerFila(); if (na('pedidos')) lista(); break;
+      case 'descartar': x = minhas.filter(function (y) { return y.uid === b.dataset.uid; })[0]; if (x) await tirarCom(x); await lerFila(); if (na('pedidos')) lista(); break;
       case 'fechar': fecharForm(); lista(); break;
       case 'tipo': F.tipo = v; F.mexeu = false; F.motivo = ''; F.erro = ''; form(); verDia(); break;
       case 'modo': F.modo = v; form(); break;
@@ -1948,13 +1961,13 @@ try{
       case 'usar': F.hora = v; F.erro = ''; form(); break;
       case 'parte': F.hi = v.split('|')[0]; F.hf = v.split('|')[1]; form(); break;
       case 'tira': URL.revokeObjectURL(F.fotos[Number(b.dataset.i)].url); F.fotos.splice(Number(b.dataset.i), 1); form(); break;
-      case 'camera': x = await T.camera({ atras: true, reduzir: reduzir }); if (x && F === f) { await porFoto(f, x); if (F === f && !f.erro) form(); } break;
+      case 'camera': x = await T.camera({ atras: true, reduzir: reduzir }); if (x) await porFotos(f, [function () { return x; }]); break;
       case 'enviar': mandarForm(); break;
     }
   });
   M.corpo.addEventListener('change', async function (ev) {
     if (pintando || !F || !na('pedir') || !/^pp/.test(ev.target.id)) return; var id = ev.target.id, f = F;
-    if (id === 'ppGal') { ler(); var A = Array.prototype.slice.call(ev.target.files || []); f.erro = ''; for (var i = 0; i < A.length && f.fotos.length < 3; i++) await porFoto(f, await doArquivo(A[i])); if (F === f && !f.erro) { ler(); form(); } return; }
+    if (id === 'ppGal') { porFotos(f, Array.prototype.map.call(ev.target.files || [], function (a) { return function () { return doArquivo(a); }; })); return; }
     var era = F.dia; ler(); F.erro = ''; aviso();
     if (id === 'ppDia') { if (F.dia_fim === era || F.dia_fim < F.dia) F.dia_fim = ''; /* o "Até" de um dia só acompanha o "De" */ if (!F.escolheu) F.tb = ''; F.bu = ''; form(); verDia(); }
     else if (id === 'ppTb') { F.escolheu = true; form(); } else if (id === 'ppMot') { F.mexeu = false; form(); } else acerta();                    // os outros não redesenham: o toque em Enviar que tirou o foco do campo não pode se perder
@@ -1962,7 +1975,7 @@ try{
   M.corpo.addEventListener('input', function (ev) { if (!F) return; if (ev.target.id === 'ppTxt') F.mexeu = true; if (ev.target.id === 'ppDias') { F.dias = ev.target.value; acerta(); } });
 
   // ── a partida ──
-  function tentar() { if (minhas.some(function (x) { return !x.parada; }) && !T.semRede() && M.crachaOk(M.sessao())) (window.PWAIT && PWAIT.silencioso ? PWAIT.silencioso(enviar) : enviar()); }
+  function tentar() { if (minhas.some(function (x) { return !x.parada; }) && !T.semRede() && !querPin()) (window.PWAIT && PWAIT.silencioso ? PWAIT.silencioso(enviar) : enviar()); }
   window.addEventListener('online', function () { if (enviando) enviando.then(tentar); else tentar(); });
   document.addEventListener('visibilitychange', function () { if (!document.hidden) tentar(); });
   setInterval(tentar, 30000);
@@ -1971,7 +1984,8 @@ try{
   PONTO.pedidos = { linha: linha, enviar: enviar };
   function chegou(d) {
     var f = (d && d.ficha) || {}; if (!f.bate_ponto || f.vinculo !== 'clt') return;
-    fecharForm(); if (!D) D = T.meu('ponto_pedidos');
+    fecharForm(); if (dono !== M.eu()) { D = null; dias = {}; lidoEm = 0; erro = null; tropeco = null; dono = M.eu(); }
+    if (!D) D = T.meu('ponto_pedidos');
     lerFila().then(function () { T.pintarCartao(); tentar(); if (Date.now() - lidoEm > 60000 && !T.semRede() && M.crachaOk(M.sessao())) (window.PWAIT && PWAIT.silencioso ? PWAIT.silencioso(carregar) : carregar()); });
   }
   document.addEventListener('minha:pintou', function (ev) { chegou(ev.detail); });
