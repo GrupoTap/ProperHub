@@ -125,3 +125,24 @@ self.addEventListener('fetch', (event) => {
 self.addEventListener('message', (event) => {
   if (event.data === 'SKIP_WAITING') self.skipWaiting();
 });
+
+/* ── Avisos com o app fechado (ProperCare-backlog#668) ──
+ * A função de envio `avisos` manda a mensagem cifrada; o navegador decifra e entrega aqui: { titulo, corpo, tag, abrir }.
+ * O toque abre a Minha área: na janela dela que já estiver aberta (sem recarregar) ou numa nova. */
+self.addEventListener('push', (event) => {
+  let d = {};
+  try { d = event.data ? event.data.json() : {}; } catch (e) { /* mensagem sem formato: mostra o aviso genérico */ }
+  event.waitUntil(self.registration.showNotification(d.titulo || 'ProperHub', {
+    body: d.corpo || 'Toque para abrir a Minha área.', tag: d.tag || 'properhub', renotify: true, icon: 'icon-192.png', data: { abrir: d.abrir || 'ponto' }
+  }));
+});
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const abrir = (event.notification.data && event.notification.data.abrir) || 'ponto';
+  event.waitUntil((async () => {
+    const L = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const c = L.find((x) => new URL(x.url).pathname === SCOPE_PREFIX + 'minha.html');
+    if (c) { c.postMessage({ avisoAbrir: abrir }); return c.focus(); }
+    return self.clients.openWindow(SCOPE_PREFIX + 'minha.html#' + abrir);
+  })());
+});
