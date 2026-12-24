@@ -2185,7 +2185,7 @@ window.ESPELHO = window.ESPELHO || (function () {
   function semAcento(s) { return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, ''); }
   function arquivo(j) { return 'espelho_' + j.mes + '_' + semAcento(j.pessoa.nome) + (j.fechamento && j.fechamento.funcionario ? '_assinado' : '') + '.pdf'; }
   function arquivoTermo(tipo, d) { return (tipo === 'acordo' ? 'acordo_banco_de_horas_' : 'termo_de_adesao_') + semAcento(d.pessoa.nome) + '.pdf'; }
-  return { hm: hm, sal: sal, br: br, brA: brA, sem: sem, mes: mes, mesMais: mesMais, valem: valem, obs: obs, ausencia: ausencia, pdf: pdf, arquivo: arquivo, quando: quando, escolha: escolha, assinou: assinou, termo: termo, arquivoTermo: arquivoTermo };
+  return { hm: hm, sal: sal, br: br, brA: brA, sem: sem, mes: mes, mesMais: mesMais, valem: valem, obs: obs, ausencia: ausencia, pdf: pdf, arquivo: arquivo, quando: quando, escolha: escolha, assinou: assinou, termo: termo, arquivoTermo: arquivoTermo, papel: { txt: txt, risco: risco, cabe: cabe, montar: montar } };
 })();
 /* ESPELHO_FOLHA_V1 FIM */
 /* 📅 MEU ESPELHO E BANCO (ProperCare-backlog#666), igual à tela da Engetap. Bloco próprio: usa as peças do ponto (PONTO.x) e abre os formulários dos pedidos. SQL RH_ESPELHO ANTES. Zero GAS.
