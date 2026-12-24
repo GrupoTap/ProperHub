@@ -2938,5 +2938,59 @@ async function _v30TestarEdge() {
 })();
 </script>
 <!-- ████ FIM HUB v35 ████ -->
+<!-- ████ INICIO HUB VNOVO664 · ⏱ O CARTÃO "BATER PONTO" (ProperCare-backlog#664, Minha área e ponto 2/6) ████ -->
+<style>
+.pt-hub .card-label small{display:block;font-size:12px;font-weight:600;color:#9CA3AF;margin-top:3px}
+.pt-hub .card-label small.g{color:#FBBF24}
+</style>
+<script>
+/* ProperHub (ProperCare-backlog#664): o cartão "Bater ponto" em primeiro no menu, só para quem bate ponto (o banco decide: rpc
+   rh_ponto_meu_dia com o crachá do PIN). Abre minha.html, onde está o cartão do ponto. Mostra as horas já batidas hoje e quantas batidas
+   ainda esperam sinal neste celular (contagem que a minha.html deixa em ponto_fila). Pinta com a última resposta guardada DESTA pessoa,
+   também sem sinal ou com a sessão vencida: bater ponto não pode depender disso. Chave de volta: localStorage ponto_off = 1.
+   Zero GAS. SQL: RH_PONTO (rodar ANTES). */
+(function () {
+  'use strict';
+  if (window.HUB_PONTO || typeof window.renderMenu !== 'function') return;
+  var URL_ = 'https://mxczeemglrehadjualvi.supabase.co';
+  function ler(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
+  function sessao() { try { return JSON.parse((typeof lerSessaoStorage === 'function' ? lerSessaoStorage() : localStorage.getItem('proper_session')) || 'null'); } catch (e) { return null; } }
+  function quem(s) { return String((s && (s.id_tecnico || (s.tecnico && s.tecnico.id))) || '').trim(); }
+  function crachaOk(s) { return !!(s && s.supa_token && s.token_at && Date.now() - new Date(s.token_at).getTime() < 8 * 3600e3); }
+  function guardado(k, id) { var g = ler(k); return g && g.de === id ? g.v : null; }
+  function anon() { var m = /SUPA_ANON_RH = '([^']+)'/.exec(document.documentElement.innerHTML); return m ? m[1] : ''; }
+  function hoje() { try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date(Date.now() + (Number(ler('ponto_dif_ms')) || 0))); } catch (e) { return ''; } }
+  function pintar(id) {
+    var g = document.getElementById('modulos-grid'), c = document.getElementById('hubPontoCartao'), P = guardado('ponto_dia', id); if (!g) return;
+    if (!P || !P.bate_ponto) { if (c) c.remove(); return; }
+    if (!c) {
+      c = document.createElement('a'); c.id = 'hubPontoCartao'; c.className = 'modulo-card pt-hub'; c.href = 'minha.html';
+      c.innerHTML = '<div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div><div class="card-label">Bater ponto<small></small></div><div class="card-arrow">›</div>';
+      c.addEventListener('click', function () { try { if (typeof marcarNavegando === 'function') marcarNavegando(c); } catch (e) {} });
+    }
+    var n = Number(guardado('ponto_fila', id)) || 0, hs = P.hoje === hoje() ? (P.batidas || []).filter(function (b) { return b.conta; }).map(function (b) { return b.h; }) : [], t = c.querySelector('small');
+    t.className = n ? 'g' : ''; t.textContent = n ? '⏳ ' + (n === 1 ? '1 batida espera' : n + ' batidas esperam') + ' para subir' : (hs.length ? 'Hoje: ' + hs.join(' · ') : 'Nenhuma batida hoje');
+    if (g.firstChild !== c) g.insertBefore(c, g.firstChild);
+  }
+  var voo = 0;
+  function conferir(s) {
+    var id = quem(s), m = ++voo; if (!id) return; pintar(id);
+    if (!crachaOk(s)) return;
+    fetch(URL_ + '/rest/v1/rpc/rh_ponto_meu_dia', { method: 'POST', headers: { apikey: anon(), Authorization: 'Bearer ' + s.supa_token, 'Content-Type': 'application/json' }, body: '{"p":{}}' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) { if (m !== voo || !j || id !== quem(sessao())) return; try { localStorage.setItem('ponto_dia', JSON.stringify({ de: id, v: j })); } catch (e) {} pintar(id); }).catch(function () {});
+  }
+  window.HUB_PONTO = { conferir: conferir };
+  try { if (localStorage.getItem('ponto_off') === '1') return; } catch (e) {}
+  var orig = window.renderMenu;
+  window.renderMenu = function (s) { var r = orig.apply(this, arguments); try { conferir(s); } catch (e) { try { console.warn('[HUB ponto]', e); } catch (x) {} } return r; };
+  // o cartão "Minha área" (v35) também se põe em primeiro quando a resposta dele chega: o ponto volta para cima
+  var g = document.getElementById('modulos-grid');
+  if (g && window.MutationObserver) new MutationObserver(function () { var c = document.getElementById('hubPontoCartao'); if (c && g.firstChild !== c && g.firstElementChild !== c) g.insertBefore(c, g.firstChild); }).observe(g, { childList: true });
+  setTimeout(function () { try { var m = document.getElementById('tela-menu'); if (m && m.style.display !== 'none') conferir(sessao()); } catch (e) {} }, 300);
+  window.addEventListener('pageshow', function (e) { if (e.persisted) { var m = document.getElementById('tela-menu'); if (m && m.style.display !== 'none') conferir(sessao()); } });
+})();
+</script>
+<!-- ████ FIM HUB VNOVO664 ████ -->
 </body>
 </html>
