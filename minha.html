@@ -2883,16 +2883,16 @@ window.ESPELHO = window.ESPELHO || (function () {
   async function inscricao() { try { var r = await navigator.serviceWorker.getRegistration(); return r ? await r.pushManager.getSubscription() : null; } catch (e) { return null; } }
   async function verAvisos() {
     var de = M.eu(), i = tem() ? await inscricao() : null, j = await T.rpc('rh_aviso_meu', { endereco: i ? i.endpoint : null }); if (de !== M.eu()) return; vistoEm = Date.now();
+    if (i && !j.ligado) { try { await i.unsubscribe(); } catch (e) {} i = null; }                     // era de outra pessoa, nasceu com a chave antiga ou o banco já desligou: os avisos param de chegar neste celular
     A = { chave: j.chave, ponto: j.ponto, insc: i, estado: !j.pode || !j.chave ? '' : !tem() ? (ios() && !naTela() ? 'ios' : '') : Notification.permission === 'denied' ? 'bloqueado' : j.ligado && i && Notification.permission === 'granted' ? 'ligado' : ios() && !naTela() ? 'ios' : 'desligado' };
     embaixo();
   }
-  function igual(a, b) { a = new Uint8Array(a); return a.length === b.length && !a.some(function (x, k) { return x !== b[k]; }); }
   async function ligar() {
     var p = Notification.permission, r, i, k, j; if (p !== 'granted') p = await Notification.requestPermission();
     if (p === 'denied') { A.estado = 'bloqueado'; return; } if (p !== 'granted') throw X.Erro('recusa', 'Sem a permissão de notificação os avisos não chegam.');
     if (T.semRede()) throw X.Erro('rede');
     r = await navigator.serviceWorker.getRegistration(); if (!r) await navigator.serviceWorker.register('sw.js'); r = await navigator.serviceWorker.ready;
-    k = X.de64(A.chave); i = await r.pushManager.getSubscription(); if (i && i.options && i.options.applicationServerKey && !igual(i.options.applicationServerKey, k)) { await i.unsubscribe(); i = null; }      // nasceu com a chave antiga
+    k = X.de64(A.chave); i = await r.pushManager.getSubscription();
     try { if (!i) i = await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: k }); } catch (e) { throw X.Erro('recusa', 'Este navegador não ligou os avisos. Feche o ProperHub, abra de novo e tente mais uma vez.'); }
     j = i.toJSON(); await T.rpc('rh_aviso_ligar', { quem: M.eu(), endereco: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, navegador: navigator.userAgent.slice(0, 160) });
     A.insc = i; A.estado = 'ligado'; T.guardaMeu('avisos_depois', null); diz = { t: 'Avisos ligados neste celular.' };
