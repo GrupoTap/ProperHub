@@ -21,7 +21,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: portao-${{ github.event.pull_request.number }}
+  group: portao-${{ github.event.pull_request.number }}-${{ github.event.pull_request.draft }}   # ProperCare-backlog#747: a do rascunho (job pulado) não cancela a da pronta
   cancel-in-progress: true
 
 jobs:
