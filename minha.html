@@ -2041,7 +2041,7 @@ window.ESPELHO = window.ESPELHO || (function () {
     if (s === 'justificada') L.push('falta justificada');
     (d.aus || []).forEach(function (a) { L.push(ausencia(a, sem_)); });
     if (s === 'fora' && n && d.saldo == null) L.push('trabalhou na ausência: o escritório decide');
-    if (d.extra) L.push('100%: ' + hm(d.extra) + (d.descanso ? { prazo: ' (não escolheu folga)', escolher: ' (escolha até ' + br(d.descanso.limite) + ')', aguardando: ' (pediu folga em ' + br(d.descanso.folga) + ')' }[d.descanso.situacao] || '' : ''));
+    if (d.extra) L.push('100%: ' + hm(d.extra) + (d.descanso ? { prazo: ' (não escolheu folga)', escolher: ' (escolha até ' + br(d.descanso.ate) + ')', aguardando: ' (pediu folga em ' + br(d.descanso.folga) + ')' }[d.descanso.situacao] || '' : ''));
     if (d.descanso && d.descanso.situacao === 'folga') L.push(hm(d.feitas) + ' trocadas pela folga de ' + br(d.descanso.folga));
     if (d.feitas > 600 && !/^(ez|ez_falta|hoje)$/.test(s)) L.push('mais de 10h: ' + hm(d.feitas));
     if (s === 'ok' && !d.escala && n && !d.feriado) L.push((sem(d.dia) === 'sáb' ? 'sábado' : 'dia sem escala') + ': hora por hora');
@@ -2826,7 +2826,7 @@ window.ESPELHO = window.ESPELHO || (function () {
   'use strict';
   var M = window.MINHA, T = window.PONTO && PONTO.x, X = window.PONTO_X, E = window.ESPELHO; if (!M || !T || !X || !E || PONTO.avisos) return;
   try { if (localStorage.getItem('ponto_avisos_off') === '1') return; } catch (e) {}
-  var esc = T.esc, br = T.br, el = T.el, S = null, A = null, erroS = null, lidoEm = 0, vistoEm = 0, dono = '', indo = '', diz = null, F = null, mes = '', J = null, voo = 0, nav = false, querem = '';
+  var esc = T.esc, br = T.br, el = T.el, S = null, A = null, erroS = null, lidoEm = 0, vistoEm = 0, dono = '', indo = '', diz = null, F = null, mes = '', J = null, voo = 0, vez = 0, nav = false, querem = '';
   var INAD = 'Serviço inadiável no cliente', SIT = ['Em dia', 'Atenção', 'Fora da regra'];
   function hh(m) { return Math.floor(m / 60) + 'h' + String(m % 60).padStart(2, '0'); }
   function dl(iso) { return T.semana(iso) + ', ' + br(iso); }
@@ -2844,10 +2844,10 @@ window.ESPELHO = window.ESPELHO || (function () {
     return S.descansos.map(function (x) {
       var d = ' data-dia="' + x.dia + '"', certo = F && F.cem === x.dia;
       return '<div class="pt-k av-k" data-descanso="' + x.dia + '"><b>' + (x.feriado ? 'Feriado' : 'Domingo') + ' trabalhado · ' + br(x.dia) + '</b>' + (x.recusada ? '<div class="pt-av r">O escritório não aceitou a folga em ' + br(x.recusada) + '. Motivo: ' + esc(x.recusa) + '</div>' : '') +
-        '<div class="av-p">Você trabalhou no ' + (x.feriado ? 'feriado de ' + esc(x.feriado) + ', ' + dl(x.dia) : dl(x.dia)) + ' (' + hh(x.feitas) + '). Escolha até <b>' + br(x.limite) + '</b>:</div>' +
+        '<div class="av-p">Você trabalhou no ' + (x.feriado ? 'feriado de ' + esc(x.feriado) + ', ' + dl(x.dia) : dl(x.dia)) + ' (' + hh(x.feitas) + '). Escolha até <b>' + br(x.ate) + '</b>:</div>' +
         (certo ? '<div class="pp-x"><span>As ' + hh(x.feitas) + ' vão a 100% e você não troca mais por folga. Confirma?</span><button type="button" data-av="cemsim"' + d + (indo ? ' disabled' : '') + '>' + (indo === 'cem' ? 'Enviando…' : 'Sim, receber') + '</button><button type="button" data-av="cemnao"' + (indo ? ' disabled' : '') + '>Não</button></div>' + (F.falha ? '<div class="pt-av r" role="alert">' + F.falha + '</div>' : '')
           : '<div class="ff-es"><button type="button" data-av="folgar"' + d + '>Folgar em outro dia<small>um dia inteiro, sem mexer no banco</small></button><button type="button" data-av="cem"' + d + '>Receber as ' + hh(x.feitas) + ' a 100%<small>pagas no fechamento do mês</small></button></div>') +
-        '<div class="av-p" style="margin-bottom:0">Sem escolha até ' + br(x.limite) + ', vai a 100%.</div></div>';
+        '<div class="av-p" style="margin-bottom:0">Sem escolha até ' + br(x.ate) + ', vai a 100%.</div></div>';
     }).join('') + S.motivo.map(function (x) {
       return '<div class="pt-k av-k" data-longo="' + x.dia + '"><b>' + dl(x.dia) + ' · ' + hh(x.min) + ' de trabalho</b><div class="av-p">Passou de 10h no dia, o limite da lei com banco de horas (CLT, art. 59). Se foi serviço inadiável no cliente, conte o motivo (art. 61). Com motivo aceito, o dia não pesa na sua saúde do ponto.</div>' +
         '<button type="button" class="pt-b p" data-av="motivo" data-dia="' + x.dia + '">Informar o motivo</button></div>';
@@ -2882,7 +2882,7 @@ window.ESPELHO = window.ESPELHO || (function () {
   function tem() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
   async function inscricao() { try { var r = await navigator.serviceWorker.getRegistration(); return r ? await r.pushManager.getSubscription() : null; } catch (e) { return null; } }
   async function verAvisos() {
-    var de = M.eu(), i = tem() ? await inscricao() : null, j = await T.rpc('rh_aviso_meu', { endereco: i ? i.endpoint : null }); if (de !== M.eu()) return; vistoEm = Date.now();
+    if (indo) return; var de = M.eu(), v = ++vez, i = tem() ? await inscricao() : null, j = await T.rpc('rh_aviso_meu', { endereco: i ? i.endpoint : null }); if (de !== M.eu() || v !== vez) return; vistoEm = Date.now();      // vez: ligou ou desligou enquanto a resposta vinha
     if (i && !j.ligado) { try { await i.unsubscribe(); } catch (e) {} i = null; }                     // era de outra pessoa, nasceu com a chave antiga ou o banco já desligou: os avisos param de chegar neste celular
     A = { chave: j.chave, ponto: j.ponto, insc: i, estado: !j.pode || !j.chave ? '' : !tem() ? (ios() && !naTela() ? 'ios' : '') : Notification.permission === 'denied' ? 'bloqueado' : j.ligado && i && Notification.permission === 'granted' ? 'ligado' : ios() && !naTela() ? 'ios' : 'desligado' };
     embaixo();
@@ -2901,7 +2901,7 @@ window.ESPELHO = window.ESPELHO || (function () {
     if (A.insc) { await T.rpc('rh_aviso_desligar', { endereco: A.insc.endpoint }); try { await A.insc.unsubscribe(); } catch (e) {} }
     A.insc = null; A.estado = 'desligado'; T.guardaMeu('avisos_depois', Date.now() + 30 * 864e5); diz = null;
   }
-  async function fazer(k, f) { if (indo) return; indo = k; diz = null; embaixo(); try { await f(); } catch (e) { diz = { r: 1, t: e.tipo ? parado(e) : 'Não deu certo agora. Tente de novo.' }; } indo = ''; embaixo(); }
+  async function fazer(k, f) { if (indo) return; vez++; indo = k; diz = null; embaixo(); try { await f(); } catch (e) { diz = { r: 1, t: e.tipo ? parado(e) : 'Não deu certo agora. Tente de novo.' }; } indo = ''; embaixo(); }
 
   // ── a tela da saúde ──
   function lista(L) { L = L.map(br); return L.length < 2 ? L.join('') : L.slice(0, -1).join(', ') + ' e ' + L[L.length - 1]; }
