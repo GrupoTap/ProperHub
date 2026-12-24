@@ -1376,6 +1376,7 @@ try{
         (velho ? '' : '<button type="button" class="pt-b" style="background:#EE7625;border-color:#EE7625" data-pt="terminar">Terminar agora</button>') + '<button type="button" class="pt-b" data-pt="descartar">Descartar</button></div></div>';
     }
     var par = minhas.filter(function (x) { return x.parada; }), pen = minhas.filter(function (x) { return !x.parada; }), lem = lembrete(L), hj = dia(ag);
+    if (window.PONTO.avisos) h += window.PONTO.avisos.cartao();
     if (window.PONTO.fech) h += window.PONTO.fech.cartao();
     h += '<div class="pt-k"><div class="pt-l"><div><div class="pt-rel" id="ptRel">' + hm(ag) + '</div><div class="pt-s">' + semana(hj) + ', ' + br(hj) + '</div></div><div class="pt-s" style="text-align:right">Hoje: <b style="color:var(--text-primary)">' + txt(feitos) + '</b>' +
       (P && P.jornada && P.jornada.carga_min ? ' de ' + txt(P.jornada.carga_min) : '') + '</div></div>' + chips(L);
@@ -1421,7 +1422,7 @@ try{
     var min = almoco(), fim = (minuto(u.t) + min) * 6e4, vez = Number(P && P.almocos_curtos_mes || 0) + 1;
     abrir('almoco', 'Volta do almoço', '<div class="pt-k"><b style="font-size:22px">Faltam ' + falta(min - p) + '</b><div class="pt-s" style="margin-top:4px">para completar ' + falta(min) + ' de almoço. Você saiu às ' + u.h + '.</div><div class="pt-bar"><i style="width:' + Math.round(p / min * 100) + '%"></i></div></div>' +
       '<div class="pt-av">' + (min >= 60 ? 'O almoço de 1h é obrigatório por lei (CLT, art. 71), mesmo que você prefira voltar antes. ' : '') + '<b>Esta seria a sua ' + vez + 'ª vez neste mês.</b></div>' +
-      '<button type="button" class="pt-b p" data-pt="esperar" data-fim="' + fim + '">Esperar · aviso às ' + hm(new Date(fim)) + '</button><button type="button" class="pt-b" data-pt="explicar">Registrar agora e explicar o motivo</button><div class="pt-s pt-c" style="margin-top:10px">O aviso aparece com esta página aberta.</div>');
+      '<button type="button" class="pt-b p" data-pt="esperar" data-fim="' + fim + '">Esperar · aviso às ' + hm(new Date(fim)) + '</button><button type="button" class="pt-b" data-pt="explicar">Registrar agora e explicar o motivo</button><div class="pt-s pt-c" style="margin-top:10px">' + (window.PONTO.avisos && window.PONTO.avisos.ligado() ? 'O aviso chega mesmo com o ProperHub fechado.' : 'O aviso aparece com esta página aberta.') + '</div>');
   }
   function agendar() {
     clearTimeout(avisoT); var f = Number(meu('ponto_espera')) || 0; if (!f) return; var d = f - agora().getTime();
@@ -1748,7 +1749,7 @@ try{
     })().catch(function () { return 'rede'; }).then(function (r) { enviando = null; refeito(); return r; });
     return enviando;
   }
-  function refeito() { if (!na('pedidos')) T.pintarCartao(); else if (!(PONTO.espelho && PONTO.espelho.digitando())) lista(); }
+  function refeito() { if (F && na('pedir') && !F.motivo && motivos().length) { ler(); form(); } if (!na('pedidos')) T.pintarCartao(); else if (!(PONTO.espelho && PONTO.espelho.digitando())) lista(); }
 
   // ── ler do servidor (e mostrar a última leitura enquanto isso) ──
   var lendo = null;
@@ -1848,7 +1849,7 @@ try{
   function radios(L, at, k) { return '<div class="pp-tp" role="radiogroup">' + L.map(function (t) { return '<button type="button" role="radio" data-pp="' + k + '" data-v="' + esc(t[0]) + '" aria-checked="' + (t[0] === at) + '">' + esc(t[1]) + '</button>'; }).join('') + '</div>'; }
   function form() {
     var at = F.tipo === 'atestado', d = dias[F.dia], J = (D && D.jornada) || {}, ms = motivos(), h, vd = d && d.batidas ? d.batidas.filter(function (b) { return b.conta; }) : null, foco = document.activeElement && document.activeElement.id, y = window.scrollY;
-    if (!ms.some(function (m) { return m.categoria === F.motivo; })) F.motivo = ms.length ? ms[0].categoria : '';
+    if (!ms.some(function (m) { return m.categoria === F.motivo; })) F.motivo = ms.length ? (ms.filter(function (m) { return m.categoria === F.quer; })[0] || ms[0]).categoria : '';
     if (!F.mexeu) F.texto = padrao();
     h = '<div class="pt-k"><div class="pp-t">Novo pedido</div>' + radios(TIPOS, F.tipo, 'tipo') + campo('ppDia', at ? 'De' : 'Dia', '<input class="pt-in" type="date" id="ppDia" min="' + ((D && D.desde) || '') + '" max="' + hoje() + '" value="' + esc(F.dia) + '">');
     if (at) {
@@ -1873,7 +1874,7 @@ try{
         (F.fotos.length < 3 ? '<div class="pp-d2"><button type="button" class="pt-b" data-pp="camera">Câmera</button><label class="pt-b" style="position:relative">Galeria<input type="file" accept="image/*" multiple id="ppGal" style="position:absolute;opacity:0;inset:0;width:100%"></label></div>' : '') + '<div class="pt-s" style="margin:8px 0 12px">Até 3 fotos. Só você e quem aprova o ponto veem.</div>';
     }
     h += campo('ppMot', 'Motivo', '<select id="ppMot">' + ms.map(function (m) { return opc(m.categoria, m.categoria, F.motivo); }).join('') + '</select>') + campo('ppTxt', 'Texto (pode mudar antes de enviar)', '<textarea id="ppTxt" rows="3" maxlength="600">' + esc(F.texto) + '</textarea>') +
-      '<div class="pt-av r" id="ptErro" role="alert"' + (F.erro ? '' : ' style="display:none"') + '>' + esc(F.erro) + '</div><button type="button" class="pt-b p" data-pp="enviar"' + (F.indo || F.prep ? ' disabled' : '') + '>' + (F.indo ? 'Enviando…' : F.prep ? 'Preparando as fotos…' : 'Enviar pedido') + '</button><button type="button" class="pt-b" data-pp="fechar">Fechar</button></div>';
+      '<div class="pt-av r" id="ptErro" role="alert"' + (F.erro ? '' : ' style="display:none"') + '>' + esc(F.erro) + '</div><button type="button" class="pt-b p" data-pp="enviar"' + (F.indo || F.prep ? ' disabled' : '') + '>' + (F.indo ? 'Enviando…' : F.prep ? 'Preparando as fotos…' : 'Enviar pedido') + '</button><button type="button" class="pt-b" data-pp="fechar">Fechar</button></div>' + (F.tipo === 'justificar' && PONTO.avisos && F.motivo === PONTO.avisos.inadiavel ? '<div class="pt-s">As horas contam do mesmo jeito, com ou sem motivo.</div>' : '');
     pintando = true; try { T.abrir('pedir', 'Pedidos e ajustes', h); } finally { pintando = false; } window.scrollTo(0, y);   // trocar a tela com um campo em foco dispara o change dele
     if (el('ppGal')) el('ppGal').onchange = function () { porFotos(F, Array.prototype.map.call(this.files || [], function (a) { return function () { return doArquivo(a); }; })); };   // no próprio campo: a tela pode ser redesenhada com a galeria aberta
     if (foco && /^pp/.test(foco) && el(foco)) el(foco).focus({ preventScroll: true });
@@ -1950,7 +1951,7 @@ try{
       case 'falta':
         x = faltando().filter(function (d) { return d.dia === b.dataset.dia; })[0]; if (!x) { abrir(); break; }
         if (x.batidas.length) novoForm('esqueci', x.dia); else { if (!na('pedidos')) abrir(); escolha = escolha === x.dia ? '' : x.dia; lista(); } break;
-      case 'novo': novoForm(b.dataset.tipo, b.dataset.dia); break;
+      case 'novo': novoForm(b.dataset.tipo, b.dataset.dia, b.dataset.motivo ? { motivo: b.dataset.motivo, quer: b.dataset.motivo } : null); break;
       case 'conf': conf = Number(b.dataset.id); lista(); break;
       case 'naocanc': conf = 0; lista(); break;
       case 'cancelar': b.disabled = true;
@@ -2014,7 +2015,7 @@ try{
 .pt-at .es-ent{grid-column:1/-1;border-color:#EE7625}
 </style>
 <script>
-/* ESPELHO_FOLHA_V1 INICIO · os textos do dia e o PDF do espelho. O MESMO texto na minha.html (ProperHub) e na rh.html (ProperAdmin): mudou aqui, muda lá (ProperCare-backlog#666 e #667) */
+/* ESPELHO_FOLHA_V1 INICIO · os textos do dia e o PDF do espelho. O MESMO texto na minha.html (ProperHub) e na rh.html (ProperAdmin): mudou aqui, muda lá (ProperCare-backlog#666, #667 e #668) */
 window.ESPELHO = window.ESPELHO || (function () {
   'use strict';
   var SEM = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'], MES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
@@ -2029,7 +2030,7 @@ window.ESPELHO = window.ESPELHO || (function () {
   function mesMais(m, n) { return new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1 + n, 1)).toISOString().slice(0, 7); }
   function hotel(b) { return /hotel/.test(b.tipo || ''); }
   function valem(d) { return (d.batidas || []).filter(function (b) { return b.conta && !hotel(b); }); }
-  function ausencia(a, sem) { return AUS[a.tipo] + (a.hora_ini ? ' ' + a.hora_ini + ' às ' + a.hora_fim : '') + (a.desconta ? (sem ? ' (a descontar)' : ' (banco)') : a.tipo === 'folga' ? ' (empresa)' : a.tipo === 'atestado' ? ' (abonado)' : ''); }
+  function ausencia(a, sem_) { if (a.descanso) return 'folga do ' + (sem(a.descanso) === 'dom' ? 'domingo ' : 'feriado ') + br(a.descanso) + ' (não desconta do banco)'; return AUS[a.tipo] + (a.hora_ini ? ' ' + a.hora_ini + ' às ' + a.hora_fim : '') + (a.desconta ? (sem_ ? ' (a descontar)' : ' (banco)') : a.tipo === 'folga' ? ' (empresa)' : a.tipo === 'atestado' ? ' (abonado)' : ''); }
   // o que aconteceu no dia, em palavras. sem: a pessoa não tem banco · tol: diz também a diferença que ficou na tolerância (só no escritório)
   function obs(d, sem_, tol) {
     var L = [], s = d.sit, n = valem(d).length;
@@ -2040,7 +2041,9 @@ window.ESPELHO = window.ESPELHO || (function () {
     if (s === 'justificada') L.push('falta justificada');
     (d.aus || []).forEach(function (a) { L.push(ausencia(a, sem_)); });
     if (s === 'fora' && n && d.saldo == null) L.push('trabalhou na ausência: o escritório decide');
-    if (d.extra) L.push('100%: ' + hm(d.extra));
+    if (d.extra) L.push('100%: ' + hm(d.extra) + (d.descanso ? { prazo: ' (não escolheu folga)', escolher: ' (escolha até ' + br(d.descanso.limite) + ')', aguardando: ' (pediu folga em ' + br(d.descanso.folga) + ')' }[d.descanso.situacao] || '' : ''));
+    if (d.descanso && d.descanso.situacao === 'folga') L.push(hm(d.feitas) + ' trocadas pela folga de ' + br(d.descanso.folga));
+    if (d.feitas > 600 && !/^(ez|ez_falta|hoje)$/.test(s)) L.push('mais de 10h: ' + hm(d.feitas));
     if (s === 'ok' && !d.escala && n && !d.feriado) L.push((sem(d.dia) === 'sáb' ? 'sábado' : 'dia sem escala') + ': hora por hora');
     if (d.sem_almoco) L.push('sem almoço registrado');
     if (d.daqui) L.push((d.daqui === 1 ? '1 batida do aplicativo ficou' : d.daqui + ' batidas do aplicativo ficaram') + ' fora: vale o EzPoint');
@@ -2436,11 +2439,14 @@ window.ESPELHO = window.ESPELHO || (function () {
   function item(x) {
     var fim = x.tipo === 'ferias' ? 'as' : x.tipo === 'folga' ? 'a' : 'o', s = ({ aguardando: ['aguardando', 'a'], aprovado: ['aprovad' + fim, 'o'], recusado: ['recusad' + fim, 'r'], cancelado: ['cancelad' + fim, ''] })[x.situacao], k = x.pedido ? 'p' + x.pedido : 'a' + x.ausencia, L = [];
     if (!x.hora_ini && x.tipo !== 'folga') L.push(nd(x.dias)); if (x.vendidos) L.push('vendendo ' + nd(x.vendidos));
-    if (x.situacao === 'aprovado') { L.push((x.lancada ? 'lançad' + fim : '') + (x.lancada ? ' ' : '') + 'por ' + esc(x.nome)); if (x.empresa) L.push('por conta da empresa'); }
+    if (x.descanso) L.push(T.semana(x.dia) + ', ' + br(x.dia)); if (x.descanso && x.situacao === 'aguardando') L.push('não desconta do banco');
+    if (x.situacao === 'aprovado') { L.push((x.lancada ? 'lançad' + fim : '') + (x.lancada ? ' ' : '') + 'por ' + esc(x.nome)); if (x.empresa && !x.descanso) L.push('por conta da empresa'); }
     if (x.situacao === 'recusado' || (x.situacao === 'cancelado' && x.escritorio)) L.push('por ' + esc(x.nome)); if (x.resposta) L.push('Motivo: ' + esc(x.resposta));
-    return '<div class="ff-li' + (x.pedido && x.pedido === novo ? ' novo' : '') + '" data-item="' + k + '"><div class="pt-l"><span><b>' + NOME[x.tipo] + '</b> ' + per(x) + (x.hora_ini ? ' · ' + esc(x.hora_ini) + ' às ' + esc(x.hora_fim) : '') + '</span><span class="pp-st ' + s[1] + '">' + s[0] + '</span></div>' + (L.length ? '<small>' + L.join(' · ') + '</small>' : '') +
+    var av = PONTO.avisos, denovo = x.descanso && av && x.situacao === 'recusado' && av.pode(x.descanso.dia); if (denovo) s = ['escolha de novo', 'a'];
+    return '<div class="ff-li' + (x.pedido && x.pedido === novo ? ' novo' : '') + '" data-item="' + k + '"><div class="pt-l"><span><b>' + (x.descanso ? 'Folga do ' + (x.descanso.feriado ? 'feriado ' : 'domingo ') + br(x.descanso.dia) + '</b>' : NOME[x.tipo] + '</b> ' + per(x)) + (x.hora_ini ? ' · ' + esc(x.hora_ini) + ' às ' + esc(x.hora_fim) : '') + '</span><span class="pp-st ' + s[1] + '">' + s[0] + '</span></div>' + (L.length ? '<small>' + L.join(' · ') + '</small>' : '') +
       (!x.pode ? '' : conf === k ? '<div class="pp-x"><span>A data fica livre. Confirma?</span><button type="button" data-ff="sim" data-k="' + k + '"' + (indo ? ' disabled' : '') + '>' + (indo === k ? 'Liberando…' : 'Sim, ' + (x.pedido ? 'desistir' : 'cancelar')) + '</button><button type="button" data-ff="nao"' + (indo ? ' disabled' : '') + '>Não</button></div>' + (falha ? '<div class="pt-av r" role="alert">' + falha + '</div>' : '')
-        : '<button type="button" class="ff-bt" data-ff="desistir" data-k="' + k + '">' + (x.pedido ? 'Desistir do pedido' : 'Cancelar') + '</button>') + '</div>';
+        : '<button type="button" class="ff-bt" data-ff="desistir" data-k="' + k + '">' + (x.pedido ? 'Desistir do pedido' : 'Cancelar') + '</button>' + (x.descanso && !x.pedido ? '<small style="margin-top:8px">Dá para cancelar até a véspera. Cancelada, volta a escolha entre outro dia e 100%.</small>' : '')) +
+      (denovo ? '<button type="button" class="pt-b p" data-ff="escolher" data-v="' + x.descanso.dia + '">Escolher outro dia ou 100%</button>' : '') + '</div>';
   }
   function saldo() {
     if (!D.pode) return ''; var r = rec();
@@ -2489,6 +2495,7 @@ window.ESPELHO = window.ESPELHO || (function () {
       case 'conferir': conferir(true); break;
       case 'enviar': enviar(); break;
       case 'fechar': ver++; clearTimeout(relogio); F = null; pintar(); break;
+      case 'escolher': M.inicio(); break;
       case 'desistir': conf = b.dataset.k; falha = ''; pintar(); break;
       case 'nao': conf = ''; falha = ''; pintar(); break;
       case 'sim': soltar(b.dataset.k); break;
@@ -2796,5 +2803,192 @@ window.ESPELHO = window.ESPELHO || (function () {
 })();
 </script>
 <!-- ████ FIM HUB VNOVO667 ████ -->
+
+<!-- ████ INICIO HUB VNOVO668 · 🔔 AVISOS COM O APP FECHADO, DIA LONGO, SAÚDE DO PONTO E FOLGA DE FERIADO (ProperCare-backlog#668, Minha área e ponto 6/6) ████ -->
+<style>
+.av-k{border-color:#D97706}.av-v{border-color:#166534}.av-r{border-color:#7F1D1D}
+.av-p{color:#D1D5DB;font-size:14.5px;line-height:1.45;margin:6px 0 10px}.av-p ol{margin:6px 0 0;padding-left:20px}
+.av-g{font-weight:700}.av-n0{color:#4ADE80}.av-n1{color:#FBBF24}.av-n2{color:#FCA5A5}
+.av-sa{display:flex;width:100%;justify-content:space-between;align-items:center;gap:10px;background:var(--bg-card);border:1px solid #166534;border-radius:12px;padding:14px 16px;margin-bottom:14px;color:var(--text-primary);font:15px inherit;font-family:inherit;text-align:left;cursor:pointer;min-height:52px}.av-sa.n1{border-color:#D97706}.av-sa.n2{border-color:#B91C1C}.av-sa b{display:block;font-size:18px;margin:2px 0}
+.av-fx{display:flex;flex-wrap:wrap;gap:4px;margin:12px 0 8px;list-style:none;padding:0}.av-fx li{width:28px;height:28px;border-radius:6px;border:1px solid #374151;color:#9CA3AF;font:600 12px/26px inherit;font-family:inherit;text-align:center}
+.av-fx .ok{background:#14532D;border-color:#14532D;color:#DCFCE7}.av-fx .almoco{background:#9A3412;border-color:#9A3412;color:#FFEDD5}.av-fx .esqueceu{background:#1E3A8A;border-color:#1E3A8A;color:#DBEAFE}.av-fx .longo{background:#991B1B;border-color:#991B1B;color:#FEE2E2}
+.av-lg{display:flex;flex-wrap:wrap;gap:4px 12px;color:var(--text-secondary);font-size:12.5px}.av-lg i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.av-it{display:grid;grid-template-columns:14px 1fr auto;gap:2px 8px;padding:11px 0;border-top:1px solid #2B3544;font-size:15px}.av-it:first-child{border-top:0;padding-top:0}.av-it:last-child{padding-bottom:0}.av-it i{width:10px;height:10px;border-radius:50%;align-self:center;background:currentColor}.av-it small{grid-column:2/4;color:var(--text-secondary);font-size:13px;line-height:1.4}
+.av-di{display:grid;gap:8px;margin:10px 0}.av-di button{display:flex;justify-content:space-between;align-items:center;gap:10px;border:1px solid #4B5563;border-radius:10px;background:none;color:var(--text-primary);font:700 15px inherit;font-family:inherit;padding:10px 14px;min-height:48px;text-align:left;cursor:pointer}.av-di button span{font-weight:400;font-size:13px;color:var(--text-secondary)}.av-di button[aria-checked="true"]{border:2px solid #EE7625;padding:9px 13px}
+</style>
+<script>
+/* 🔔 AVISOS, DIA LONGO, SAÚDE E FOLGA DE FERIADO (ProperCare-backlog#668), igual à tela da Engetap. Bloco próprio: usa as peças do ponto (PONTO.x). SQL RH_AVISOS ANTES. Zero GAS.
+   · O navegador cria o endereço do aviso; ao banco vão só esse endereço e as chaves PÚBLICAS. O texto chega cifrado e quem mostra é o sw.js.
+   · Sem a função de envio publicada, o banco devolve a chave vazia e o cartão dos avisos não aparece.
+   · As contas (saúde, dias longos, dias livres) são todas do banco. O motivo do dia longo é o Justificar de sempre.
+   Chave de volta: localStorage ponto_avisos_off = 1. */
+(function () {
+  'use strict';
+  var M = window.MINHA, T = window.PONTO && PONTO.x, X = window.PONTO_X, E = window.ESPELHO; if (!M || !T || !X || !E || PONTO.avisos) return;
+  try { if (localStorage.getItem('ponto_avisos_off') === '1') return; } catch (e) {}
+  var esc = T.esc, br = T.br, el = T.el, S = null, A = null, erroS = null, lidoEm = 0, vistoEm = 0, dono = '', indo = '', diz = null, F = null, mes = '', J = null, voo = 0, nav = false, querem = '';
+  var INAD = 'Serviço inadiável no cliente', SIT = ['Em dia', 'Atenção', 'Fora da regra'];
+  function hh(m) { return Math.floor(m / 60) + 'h' + String(m % 60).padStart(2, '0'); }
+  function dl(iso) { return T.semana(iso) + ', ' + br(iso); }
+  function mn(m) { return E.mes(m).split(' de ')[0]; }
+  function na(t) { return T.tela() === t; }
+  function pl(n, um, mais) { return n + ' ' + (n === 1 ? um : mais); }
+  function qual(x) { return (x.feriado ? 'feriado ' : 'domingo ') + br(x.dia); }
+  function toca(k, at) { var b = document.createElement('button'); b.type = 'button'; b.hidden = true; b.setAttribute(k, at[0]); Object.keys(at[1] || {}).forEach(function (n) { b.dataset[n] = at[1][n]; }); M.corpo.appendChild(b); b.click(); b.remove(); }      // abre a tela de outro bloco pelo botão dele
+  function parado(e) { return e.tipo === 'pin' ? 'A sua sessão venceu.<button type="button" class="pt-b" data-pt="pin">Digitar o PIN</button>' : e.tipo === 'rede' ? 'Sem conexão. Tente de novo com internet.' : esc(e.message); }
+  function silencio(f) { if (window.PWAIT && PWAIT.silencioso) PWAIT.silencioso(f); else f(); }
+
+  // ── em cima do ponto: o domingo ou feriado por escolher e o dia que passou de 10h ──
+  function cartao() {
+    if (!S || !S.bate_ponto || S.hoje !== T.dia(T.agora())) return '';
+    return S.descansos.map(function (x) {
+      var d = ' data-dia="' + x.dia + '"', certo = F && F.cem === x.dia;
+      return '<div class="pt-k av-k" data-descanso="' + x.dia + '"><b>' + (x.feriado ? 'Feriado' : 'Domingo') + ' trabalhado · ' + br(x.dia) + '</b>' + (x.recusada ? '<div class="pt-av r">O escritório não aceitou a folga em ' + br(x.recusada) + '. Motivo: ' + esc(x.recusa) + '</div>' : '') +
+        '<div class="av-p">Você trabalhou no ' + (x.feriado ? 'feriado de ' + esc(x.feriado) + ', ' + dl(x.dia) : dl(x.dia)) + ' (' + hh(x.feitas) + '). Escolha até <b>' + br(x.limite) + '</b>:</div>' +
+        (certo ? '<div class="pp-x"><span>As ' + hh(x.feitas) + ' vão a 100% e você não troca mais por folga. Confirma?</span><button type="button" data-av="cemsim"' + d + (indo ? ' disabled' : '') + '>' + (indo === 'cem' ? 'Enviando…' : 'Sim, receber') + '</button><button type="button" data-av="cemnao"' + (indo ? ' disabled' : '') + '>Não</button></div>' + (F.falha ? '<div class="pt-av r" role="alert">' + F.falha + '</div>' : '')
+          : '<div class="ff-es"><button type="button" data-av="folgar"' + d + '>Folgar em outro dia<small>um dia inteiro, sem mexer no banco</small></button><button type="button" data-av="cem"' + d + '>Receber as ' + hh(x.feitas) + ' a 100%<small>pagas no fechamento do mês</small></button></div>') +
+        '<div class="av-p" style="margin-bottom:0">Sem escolha até ' + br(x.limite) + ', vai a 100%.</div></div>';
+    }).join('') + S.motivo.map(function (x) {
+      return '<div class="pt-k av-k" data-longo="' + x.dia + '"><b>' + dl(x.dia) + ' · ' + hh(x.min) + ' de trabalho</b><div class="av-p">Passou de 10h no dia, o limite da lei com banco de horas (CLT, art. 59). Se foi serviço inadiável no cliente, conte o motivo (art. 61). Com motivo aceito, o dia não pesa na sua saúde do ponto.</div>' +
+        '<button type="button" class="pt-b p" data-av="motivo" data-dia="' + x.dia + '">Informar o motivo</button></div>';
+    }).join('');
+  }
+
+  // ── embaixo: a saúde e os avisos ──
+  function resumo(s) {
+    var L = []; if (s.almoco.n) L.push(pl(s.almoco.n, 'almoço curto', 'almoços curtos')); if (s.esqueceu.n) L.push(pl(s.esqueceu.n, 'esquecida', 'esquecidas')); if (s.longo.n) L.push(pl(s.longo.n, 'dia longo', 'dias longos'));
+    return L.join(' · ') || (s.trabalhados ? 'nenhum aviso no mês' : 'começa a contar amanhã');
+  }
+  function embaixo() {
+    if (T.tela()) return; var c = el('avCartoes'), a = el('ffCartao') || el('ptCartao') || M.corpo.querySelector('.eu'), h = '', s; if (!a) return;
+    if (!c) { c = document.createElement('div'); c.id = 'avCartoes'; } if (c.previousElementSibling !== a) a.insertAdjacentElement('afterend', c);
+    if (S && S.bate_ponto && S.hoje === T.dia(T.agora())) { s = S.saude; h += '<button type="button" class="av-sa n' + s.nivel + '" data-av="saude"><span><span class="pt-s">Saúde do meu ponto · ' + mn(S.mes).toLowerCase() + '</span><b class="av-n' + s.nivel + '">' + SIT[s.nivel] + '</b><span class="pt-s">' + resumo(s) + '</span></span><span aria-hidden="true">›</span></button>'; }
+    c.innerHTML = h + avisos();
+  }
+  function avisos() {
+    if (!A || !A.estado) return ''; var fim = (diz ? '<div class="pt-av' + (diz.r ? ' r' : ' es-ok') + '" role="status">' + diz.t + '</div>' : '') + '</div>', d = indo ? ' disabled' : '';
+    if (A.estado === 'ligado') return '<div class="pt-k" id="avAvisos">🔔 Avisos com o app fechado: <b>ligados</b><br><button type="button" class="pp-lk" data-av="teste"' + d + '>' + (indo === 'teste' ? 'pedindo…' : 'mandar um teste') + '</button> · <button type="button" class="pp-lk" data-av="desligar"' + d + '>desligar</button>' + fim;
+    if (A.estado === 'bloqueado') return '<div class="pt-k" id="avAvisos">🔕 As notificações do ProperHub estão <b>bloqueadas</b> neste celular. Para receber os avisos, libere nos ajustes do navegador.' + fim;
+    if (Number(T.meu('avisos_depois')) > Date.now()) return A.estado === 'ios' ? '' : '<div class="pt-k" id="avAvisos">🔕 Avisos com o app fechado: <b>desligados</b> · <button type="button" class="pp-lk" data-av="ligar"' + d + '>' + (indo === 'ligar' ? 'ligando…' : 'ligar') + '</button>' + fim;
+    return '<div class="pt-k av-k" id="avAvisos"><b>Avisos com o app fechado</b><div class="av-p">' + (A.estado === 'ios' ? 'No iPhone, os avisos só chegam com o ProperHub na Tela de Início:<ol><li>Toque em Compartilhar.</li><li>Escolha “Adicionar à Tela de Início”.</li><li>Abra o ProperHub por lá e ligue aqui.</li></ol>'
+      : (A.ponto ? 'O lembrete de bater o ponto, a resposta dos seus pedidos e o mês para assinar chegam' : 'A resposta dos seus pedidos chega') + ' mesmo com o ProperHub fechado. Só você vê, e dá para desligar quando quiser.') + '</div>' +
+      (A.estado === 'ios' ? '' : '<div class="pt-at" style="margin:0"><button type="button" class="pt-b" style="margin:0;background:#EE7625;border-color:#EE7625" data-av="ligar"' + d + '>' + (indo === 'ligar' ? 'Ligando…' : 'Ligar os avisos') + '</button>') + '<button type="button" class="pt-b" style="margin:0" data-av="depois"' + d + '>Agora não</button>' + (A.estado === 'ios' ? '' : '</div>') + fim;
+  }
+  function tudo() { if (T.tela()) return; T.pintarCartao(); embaixo(); }
+
+  // ── ligar, testar, desligar ──
+  function ios() { return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+  function naTela() { try { return matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; } catch (e) { return false; } }
+  function tem() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
+  async function inscricao() { try { var r = await navigator.serviceWorker.getRegistration(); return r ? await r.pushManager.getSubscription() : null; } catch (e) { return null; } }
+  async function verAvisos() {
+    var de = M.eu(), i = tem() ? await inscricao() : null, j = await T.rpc('rh_aviso_meu', { endereco: i ? i.endpoint : null }); if (de !== M.eu()) return; vistoEm = Date.now();
+    A = { chave: j.chave, ponto: j.ponto, insc: i, estado: !j.pode || !j.chave ? '' : !tem() ? (ios() && !naTela() ? 'ios' : '') : Notification.permission === 'denied' ? 'bloqueado' : j.ligado && i && Notification.permission === 'granted' ? 'ligado' : ios() && !naTela() ? 'ios' : 'desligado' };
+    embaixo();
+  }
+  function igual(a, b) { a = new Uint8Array(a); return a.length === b.length && !a.some(function (x, k) { return x !== b[k]; }); }
+  async function ligar() {
+    var p = Notification.permission, r, i, k, j; if (p !== 'granted') p = await Notification.requestPermission();
+    if (p === 'denied') { A.estado = 'bloqueado'; return; } if (p !== 'granted') throw X.Erro('recusa', 'Sem a permissão de notificação os avisos não chegam.');
+    if (T.semRede()) throw X.Erro('rede');
+    r = await navigator.serviceWorker.getRegistration(); if (!r) await navigator.serviceWorker.register('sw.js'); r = await navigator.serviceWorker.ready;
+    k = X.de64(A.chave); i = await r.pushManager.getSubscription(); if (i && i.options && i.options.applicationServerKey && !igual(i.options.applicationServerKey, k)) { await i.unsubscribe(); i = null; }      // nasceu com a chave antiga
+    try { if (!i) i = await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: k }); } catch (e) { throw X.Erro('recusa', 'Este navegador não ligou os avisos. Feche o ProperHub, abra de novo e tente mais uma vez.'); }
+    j = i.toJSON(); await T.rpc('rh_aviso_ligar', { quem: M.eu(), endereco: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, navegador: navigator.userAgent.slice(0, 160) });
+    A.insc = i; A.estado = 'ligado'; T.guardaMeu('avisos_depois', null); diz = { t: 'Avisos ligados neste celular.' };
+  }
+  async function desligar() {
+    if (A.insc) { await T.rpc('rh_aviso_desligar', { endereco: A.insc.endpoint }); try { await A.insc.unsubscribe(); } catch (e) {} }
+    A.insc = null; A.estado = 'desligado'; T.guardaMeu('avisos_depois', Date.now() + 30 * 864e5); diz = null;
+  }
+  async function fazer(k, f) { if (indo) return; indo = k; diz = null; embaixo(); try { await f(); } catch (e) { diz = { r: 1, t: e.tipo ? parado(e) : 'Não deu certo agora. Tente de novo.' }; } indo = ''; embaixo(); }
+
+  // ── a tela da saúde ──
+  function lista(L) { L = L.map(br); return L.length < 2 ? L.join('') : L.slice(0, -1).join(', ') + ' e ' + L[L.length - 1]; }
+  function item(nome, v, n, t) { return '<div class="av-it"><i class="av-n' + n + '"></i><span>' + nome + '</span><b class="av-n' + n + '">' + v + '</b><small>' + t + '</small></div>'; }
+  function saude() {
+    var j = J, h = '', s, l, m = mes || (S && S.mes) || '';
+    if (erroS) h += '<div class="pt-av">' + parado(erroS) + (erroS.tipo === 'pin' ? '' : ' <button type="button" class="pp-lk" data-av="reler">Tentar de novo</button>') + '</div>';
+    if (!j) h += erroS ? '' : '<div class="pt-k"><div class="esq"></div><div class="esq"></div></div>';
+    else {
+      s = j.saude; l = s.longo;
+      h += '<div class="pt-k av-' + ['v', 'k', 'r'][s.nivel] + '" id="avSaude"><div class="pt-s">' + mn(j.mes) + (j.mes === j.hoje.slice(0, 7) ? ', até ontem' : ' de ' + j.mes.slice(0, 4)) + '</div><b class="av-g av-n' + s.nivel + '" style="font-size:22px">' + SIT[s.nivel] + '</b><ul class="av-fx">' + s.dias.map(function (d) { var t = { ok: 'em dia', almoco: 'almoço curto', esqueceu: 'esqueceu de bater', longo: 'mais de 10h' }[d.c] || 'sem trabalho'; return '<li class="' + d.c + '" title="' + br(d.dia) + ': ' + t + '" aria-label="' + br(d.dia) + ': ' + t + '">' + Number(d.dia.slice(8)) + '</li>'; }).join('') + '</ul>' +
+        '<div class="av-lg"><span><i style="background:#14532D"></i>em dia</span><span><i style="background:#9A3412"></i>almoço curto</span><span><i style="background:#1E3A8A"></i>esqueceu de bater</span><span><i style="background:#991B1B"></i>mais de 10h</span></div></div><div class="pt-k" id="avItens">' +
+        item('Almoço menor que 1h', s.almoco.n, s.almoco.nivel, (s.almoco.n ? 'Último: ' + br(s.almoco.ultimo) + ', ' + s.almoco.min + ' min. ' : '') + 'Até 2 no mês está em dia.' + (s.almoco.quase ? ' ' + pl(s.almoco.quase, 'quase completou e não conta.', 'quase completaram e não contam.') : '')) +
+        item('Esqueceu de bater', s.esqueceu.n, s.esqueceu.nivel, (s.esqueceu.n ? (s.esqueceu.faltando.length ? 'Falta acertar ' + lista(s.esqueceu.faltando) + '. ' : lista(s.esqueceu.dias) + ', já ' + (s.esqueceu.n === 1 ? 'acertada' : 'acertadas') + '. ') : '') + 'Até 2 no mês está em dia.') +
+        item('Mais de 10h no dia', l.sem ? l.sem + ' sem motivo' : l.espera ? l.espera + ' aguardando' : l.aceito ? l.aceito + ' com motivo' : 0, l.nivel || (l.espera ? 1 : 0),
+          l.itens.map(function (x) { return br(x.dia) + ', ' + hh(x.min) + (x.situacao === 'aguardando' ? ' (o escritório vai conferir)' : x.situacao === 'aprovado' ? ' (motivo aceito)' : x.situacao === 'recusado' ? ' (motivo não aceito)' : ' (sem motivo)'); }).join('; ') + (l.n ? '. ' : '') + 'Só pesam os dias sem motivo: até 1 no mês está em dia.') + '</div>';
+      h += nav ? '<div class="pt-l" style="align-items:center;margin-bottom:12px"><button type="button" class="pt-b" style="width:52px;margin:0" aria-label="Mês anterior" data-av="mes" data-mes="' + E.mesMais(m, -1) + '"' + (!j.primeiro_mes || m <= j.primeiro_mes ? ' disabled' : '') + '>‹</button><b>' + E.mes(m) + '</b><button type="button" class="pt-b" style="width:52px;margin:0" aria-label="Mês seguinte" data-av="mes" data-mes="' + E.mesMais(m, 1) + '"' + (m >= j.hoje.slice(0, 7) ? ' disabled' : '') + '>›</button></div>' : '<button type="button" class="pt-b" style="margin:0 0 12px" data-av="outro">Ver outro mês</button>';
+    }
+    T.abrir('saude', 'Saúde do meu ponto', h + '<div class="pt-s">Só você e o escritório veem esta tela. As cores zeram no começo de cada mês.</div>');
+  }
+  function abrirMes(m) { mes = m || ''; erroS = null; J = !m || (S && m === S.mes) ? S : null; saude(); var meu = ++voo; T.rpc('rh_saude_meu', m ? { mes: m } : {}).then(function (j) { if (meu !== voo) return; J = j; if (na('saude')) saude(); }, function (e) { if (meu !== voo) return; erroS = e; if (na('saude')) saude(); }); }
+
+  // ── a tela da folga: escolher o dia ──
+  function folga() {
+    var x = F.x, d = F.dia;
+    T.abrir('descanso', 'Folga do ' + qual(x), '<div class="pt-k" id="avFolga"><div>Você trabalhou no ' + (x.feriado ? 'feriado de ' + esc(x.feriado) + ', ' + dl(x.dia) : dl(x.dia)) + ' (' + hh(x.feitas) + '). A folga é de um dia inteiro e precisa sair até ' + br(x.limite) + '.</div><div class="av-di" role="radiogroup" aria-label="Dia da folga">' +
+      x.dias.map(function (z) { return '<button type="button" role="radio" data-av="dia" data-dia="' + z.dia + '" aria-checked="' + (z.dia === d) + '">' + dl(z.dia) + '<span>' + (z.os ? 'tem OS marcada' : 'livre') + '</span></button>'; }).join('') + '</div>' +
+      (d ? '<div class="ff-ok">Folga em ' + br(d) + ', no lugar das ' + hh(x.feitas) + ' a 100%. O seu banco não muda.</div>' : '') + (F.falha ? '<div class="pt-av r" role="alert">' + F.falha + '</div>' : '') +
+      '<button type="button" class="pt-b p" data-av="enviar"' + (d && !indo ? '' : ' disabled') + '>' + (indo ? 'Enviando…' : 'Enviar pedido') + '</button><button type="button" class="pt-b" data-pt="voltar">Voltar</button></div>');
+  }
+  function escolher(dia, cem) {
+    if (indo) return; var f = F, p = { quem: f.quem, dia: dia, escolha: cem ? 'cem' : 'folga' }; if (!cem) { p.folga = f.dia; p.uid = f.uid; }
+    if (f.quem !== M.eu()) { F = null; T.tela() ? M.inicio() : tudo(); return; }                    // outra pessoa entrou neste aparelho no meio da escolha
+    indo = cem ? 'cem' : 'folga'; f.falha = ''; cem ? T.pintarCartao() : folga();
+    T.rpc('rh_descanso_escolher', p).then(function () { indo = ''; F = null; S.descansos = S.descansos.filter(function (y) { return y.dia !== dia; }); T.guardaMeu('ponto_saude', S); lidoEm = 0; if (cem) tudo(); else if (window.FOLGA && na('descanso')) FOLGA.abrir(); else if (na('descanso')) M.inicio(); ler(); },
+      function (e) { indo = ''; f.falha = 'Não foi enviado. ' + (e.tipo === 'rede' ? 'Sem conexão: tente de novo, não duplica.' : parado(e)); if (F !== f) return; if (cem) tudo(); else if (na('descanso')) folga(); if (e.tipo === 'recusa') ler(); });
+  }
+  function abrirFolga(dia) { var x = ((S && S.descansos) || []).filter(function (y) { return y.dia === dia; })[0]; if (!x) { M.inicio(); return; } F = { x: x, dia: '', uid: T.novoUid('fe'), quem: M.eu(), falha: '' }; folga(); }
+
+  M.corpo.addEventListener('click', function (ev) {
+    var b = ev.target.closest && ev.target.closest('[data-av],[data-pt="esperar"],[data-pp="enviar"],[data-pp="cancelar"],[data-ff="sim"]'), d; if (!b || b.disabled) return; d = b.dataset.dia;
+    if (b.dataset.pt) { if (A && A.estado === 'ligado') { PONTO.enviar().then(function () { return T.rpc('rh_aviso_almoco', {}); }).catch(function () {}); } return; }      // a hora do aviso sai da batida que está no banco
+    if (!b.dataset.av) { lidoEm = 0; return; }                                                      // o que se pediu noutra tela muda estes cartões: ler de novo na volta
+    switch (b.dataset.av) {
+      case 'motivo': toca('data-pp', ['novo', { tipo: 'justificar', dia: d, motivo: INAD }]); break;
+      case 'folgar': abrirFolga(d); break;
+      case 'dia': F.dia = d; F.falha = ''; folga(); break;
+      case 'enviar': escolher(F.x.dia, false); break;
+      case 'cem': F = { cem: d, quem: M.eu(), falha: '' }; T.pintarCartao(); break;
+      case 'cemnao': F = null; T.pintarCartao(); break;
+      case 'cemsim': escolher(d, true); break;
+      case 'ligar': fazer('ligar', ligar); break;
+      case 'depois': T.guardaMeu('avisos_depois', Date.now() + 7 * 864e5); diz = null; embaixo(); break;
+      case 'teste': fazer('teste', function () { return T.rpc('rh_aviso_teste', {}).then(function () { diz = { t: 'Pedido enviado: o aviso chega em até 1 minuto. Pode fechar o ProperHub.' }; }); }); break;
+      case 'desligar': fazer('desligar', desligar); break;
+      case 'saude': nav = false; abrirMes(''); window.scrollTo(0, 0); break;
+      case 'outro': nav = true; saude(); break;
+      case 'mes': abrirMes(b.dataset.mes); break;
+      case 'reler': abrirMes(mes); break;
+    }
+  });
+
+  // ── o toque no aviso ──
+  function ir(k) {
+    if (!/^(ponto|pedidos|folga|fechamento)$/.test(k)) return;
+    if (!M.d) { querem = k; return; } if (T.tela() && !/^(espelho|comprovantes|saude|folga|pedidos)$/.test(T.tela())) return;      // no meio de uma batida ou de um pedido, não troca a tela
+    if (k === 'pedidos' && PONTO.pedidos) toca('data-pp', ['abrir']); else if (k === 'folga' && window.FOLGA) FOLGA.abrir(); else if (T.tela()) toca('data-pt', ['voltar']);
+  }
+  function doEndereco() { var k = location.hash.slice(1); if (!/^(ponto|pedidos|folga|fechamento)$/.test(k)) return; try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {} ir(k); }
+  try { navigator.serviceWorker.addEventListener('message', function (ev) { if (ev.data && ev.data.avisoAbrir) ir(String(ev.data.avisoAbrir)); }); } catch (e) {}
+  window.addEventListener('hashchange', doEndereco);
+
+  function ler() { var de = M.eu(); return T.rpc('rh_saude_meu', {}).then(function (j) { if (de !== M.eu()) return; S = j; lidoEm = Date.now(); T.guardaMeu('ponto_saude', j); if (!T.tela() && !indo) tudo(); }).catch(function () {}); }
+  function pode(dia) { return !!(S && S.bate_ponto && S.descansos.some(function (y) { return y.dia === dia; })); }
+  PONTO.avisos = { cartao: cartao, ligado: function () { return !!(A && A.estado === 'ligado'); }, inadiavel: INAD, qual: qual, pode: pode, escolher: abrirFolga };
+  function chegou(d) {
+    if (dono !== M.eu()) { S = null; A = null; lidoEm = 0; vistoEm = 0; F = null; diz = null; dono = M.eu(); }
+    var f = (d && d.ficha) || {}, clt = f.bate_ponto && f.vinculo === 'clt'; if (!indo) F = null; if (!S && clt) S = T.meu('ponto_saude');
+    if (querem) { var k = querem; querem = ''; setTimeout(function () { ir(k); }, 0); }
+    tudo(); if (T.semRede() || !M.crachaOk(M.sessao())) return;
+    if (clt && Date.now() - lidoEm > 60000) silencio(ler); if (Date.now() - vistoEm > 60000) silencio(function () { return verAvisos().catch(function () {}); });
+  }
+  doEndereco();
+  document.addEventListener('minha:pintou', function (ev) { chegou(ev.detail); });
+  if (M.d) chegou(M.d);
+})();
+</script>
+<!-- ████ FIM HUB VNOVO668 ████ -->
 </body>
 </html>
