@@ -82,10 +82,19 @@ body{margin:0;background:var(--bg-app);color:var(--text-primary);font:15px/1.45 
          '<div class="lin"><span>Jornada</span><b>' + esc(dias(j.dias)) + ' · ' + esc(j.entrada) + '–' + esc(j.saida) +
            '<small>almoço ' + horas(j.almoco_min) + ' · ' + horas(j.semana_min) + ' por semana</small></b></div>' +
          '<div class="lin"><span>Bate ponto</span><b>' + (f.bate_ponto ? 'Sim' : 'Não') + '</b></div></div>';
-    h += '<div class="grade">' + PARTES.map(function (p) { return '<div class="parte"><div class="ico" aria-hidden="true">' + p[0] + '</div><b>' + esc(p[1]) + '</b><small>em breve</small></div>'; }).join('') + '</div>';
+    h += '<div class="grade">' + PARTES.map(function (p) { return '<div class="parte" data-parte="' + esc(p[1]) + '"><div class="ico" aria-hidden="true">' + p[0] + '</div><b>' + esc(p[1]) + '</b><small>em breve</small></div>'; }).join('') + '</div>';
     h += '<div class="pe">Algum dado errado? Fale com o RH.</div>';
     corpo.innerHTML = h;
+    MINHA.d = d;
+    try { document.dispatchEvent(new CustomEvent('minha:pintou', { detail: d })); } catch (e) {}
   }
+  /* As partes (Ponto, Diárias, Canhotos…) moram em blocos próprios: ouvem 'minha:pintou' e enchem o seu [data-parte="Nome"];
+     MINHA.inicio() volta ao começo. Sem sinal, a página abre com a última ficha lida neste aparelho (sem o CPF), da mesma pessoa. */
+  var MINHA = window.MINHA = { d: null, corpo: corpo, sessao: sessao, crachaOk: crachaOk, url: SUPA_URL, anon: SUPA_ANON,
+    eu: function () { var s = sessao() || {}; return String(s.id_tecnico || (s.tecnico && s.tecnico.id) || ''); },
+    inicio: function () { if (MINHA.d) pintar(MINHA.d); else carregar(); } };
+  function guardar(d) { try { var c = JSON.parse(JSON.stringify(d)); delete c.ficha.cpf; localStorage.setItem('minha_ficha_v1', JSON.stringify({ de: MINHA.eu(), d: c })); } catch (e) {} }
+  function guardada() { try { var g = JSON.parse(localStorage.getItem('minha_ficha_v1') || 'null'); return g && g.de && g.de === MINHA.eu() ? g.d : null; } catch (e) { return null; } }
   async function carregar() {
     var s = sessao();
     if (!crachaOk(s)) { aviso('Entre de novo pelo Hub', 'A sua sessão venceu ou é de antes do login com PIN.', '<a href="index.html">Ir para o Hub</a>'); return; }
@@ -96,18 +105,395 @@ body{margin:0;background:var(--bg-app);color:var(--text-primary);font:15px/1.45 
         headers: { apikey: SUPA_ANON, Authorization: 'Bearer ' + s.supa_token, 'Content-Type': 'application/json' }, body: JSON.stringify({ p: {} }) });
       try { j = await r.json(); } catch (e) { j = null; }
     } catch (e) {
+      var g = guardada(); if (g) { g.semSinal = true; pintar(g); return; }
       aviso('Sem conexão', 'Não deu para falar com o servidor.', '<button type="button" id="denovo">Tentar de novo</button>'); return;
     } finally { if (t) clearTimeout(t); }
     if (r.status === 401 || r.status === 403 || (j && j.code === '42501')) { aviso('Entre de novo pelo Hub', 'O servidor não reconheceu a sua sessão.', '<a href="index.html">Ir para o Hub</a>'); return; }
     if (!r.ok || !j) { aviso('A Minha área não abriu', String((j && j.message) || ('Erro ' + r.status)), '<button type="button" id="denovo">Tentar de novo</button>'); return; }
     if (j.tem_ficha !== true) { aviso('Sem ficha no RH', 'O seu cadastro de funcionário ainda não foi feito. Fale com o RH.', '<a href="index.html">Voltar ao Hub</a>'); return; }
-    pintar(j);
+    if (MINHA.eu() !== String(s.id_tecnico || (s.tecnico && s.tecnico.id) || '')) { carregar(); return; }      // outra pessoa entrou enquanto lia
+    guardar(j); pintar(j);
   }
   corpo.addEventListener('click', function (ev) { if (ev.target && ev.target.id === 'denovo') { corpo.innerHTML = '<div class="sec"><div class="esq"></div></div>'; carregar(); } });
   try { var m = document.querySelector('meta[name="app-build"]'); document.getElementById('versao').textContent = 'Minha área · ' + (m ? m.content : ''); } catch (e) {}
   carregar();
 })();
 </script>
+<!-- ████ INICIO MINHA CANHOTOS · canhotos do cartão da empresa (ProperCare-backlog#819) ████
+     Foto → valor → é de uma OS? → Enviar. O envio entra numa fila no aparelho (IndexedDB) e sobe sozinho: reservar no banco, subir a
+     foto no bucket privado, confirmar. A identidade nasce no aparelho: reenvio não duplica. Só fala com o Supabase. Zero Apps Script. -->
+<style>
+.cn-larga{grid-column:1/-1;border-style:solid}.cn-larga>b{font-size:16px;color:var(--text-primary)}
+.cn-l{display:flex;gap:10px;margin-top:10px}.cn-l>*{flex:1}
+.cn-b{border:1px solid var(--border);background:#263244;color:var(--text-primary);border-radius:10px;min-height:48px;padding:0 14px;font:600 15px/1.2 inherit;font-family:inherit;cursor:pointer}
+.cn-b.p{background:#C0392B;border-color:#C0392B;color:#fff}.cn-b.w{width:100%}.cn-b[aria-pressed="true"]{border-color:#EE7625;background:#3A2A1E;color:#FDBA74}
+.cn-b:active{filter:brightness(1.15)}.cn-b:disabled{opacity:.6}
+.cn-r{display:block;font-size:13px;color:var(--text-secondary);margin:14px 0 6px;font-weight:600}
+.cn-c{width:100%;min-height:50px;border:1px solid var(--border);border-radius:10px;background:var(--bg-app);color:var(--text-primary);padding:0 12px;font-size:16px;font-family:inherit}
+.cn-c.v{font-size:26px;font-weight:700}
+.cn-ch{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.cn-ch button{border:1px solid var(--border);border-radius:22px;min-height:44px;padding:0 14px;font-size:14px;font-family:inherit;color:#D1D5DB;background:none;cursor:pointer}
+.cn-os button{display:block;width:100%;text-align:left;min-height:48px;margin-top:8px;border:1px solid var(--border);border-radius:10px;background:none;color:#D1D5DB;padding:8px 14px;font-size:14px;font-family:inherit;cursor:pointer}
+.cn-os button[aria-pressed="true"]{border-color:#EE7625;color:#FDBA74;background:#3A2A1E}
+.cn-foto{display:flex;gap:12px;align-items:flex-end}.cn-foto img{width:104px;max-height:150px;object-fit:cover;border-radius:8px}
+.cn-it{padding:12px 0;border-top:1px solid #2B3544}.cn-it:first-of-type{border-top:0}
+.cn-x{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}.cn-x b{overflow-wrap:anywhere}.cn-it small{display:block;color:var(--text-secondary);overflow-wrap:anywhere}
+.cn-s{border-radius:20px;padding:2px 9px;font-size:12px;font-weight:700;white-space:nowrap;background:#374151;color:#E5E7EB}
+.cn-s.k{background:#064E3B;color:#A7F3D0}.cn-s.d{background:#7F1D1D;color:#FECACA}.cn-s.g{background:#78350F;color:#FDE68A}
+.cn-n{background:#EE7625;color:#111827;border-radius:20px;padding:1px 8px;font-size:12px;font-weight:700}
+.cn-lk{background:none;border:0;color:#D1D5DB;text-decoration:underline;font-size:14px;font-family:inherit;min-height:44px;padding:0 8px 0 0;cursor:pointer}
+.cn-av{border:1px solid #B45309;background:#3A2A1E;color:#FDE68A;border-radius:10px;padding:12px;margin-top:12px;font-size:14px}
+.cn-av.e{border-color:#B91C1C;background:#450A0A;color:#FECACA}.cn-av.k{border-color:#047857;background:#064E3B;color:#D1FAE5}
+.cn-ver{position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px;color:#fff}
+.cn-ver img{max-width:100%;max-height:82vh}.cn-ver .cn-b{margin-top:12px}
+</style>
+<script>
+(function () {
+  'use strict';
+  var M = window.MINHA; if (!M) return;
+  var S = { quem: M.eu(), falta: '', resp: '', respTxt: '', tela: '', meus: null, os: [], fila: [], F: null, aviso: null, foram: {}, perg: '', enviando: false, busca: '' };
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function brl(v) { return Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); }
+  function dia(iso) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? m[3] + '/' + m[2] + '/' + m[1] : ''; }
+  function relogio() { try { return new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' }); } catch (e) { return new Date().toISOString().slice(0, 10); } }
+  // o dia do servidor vale enquanto o relógio do aparelho não virar o dia
+  function hoje() { var r = relogio(); return S.dia && S.dia.local === r ? S.dia.banco : r; }
+  function novoUid() { var a = new Uint8Array(12); crypto.getRandomValues(a); return 'cn' + Array.prototype.map.call(a, function (x) { return ('0' + x.toString(16)).slice(-2); }).join(''); }
+  function guarda(k, v, de) { try { if (de === M.eu()) localStorage.setItem(k, JSON.stringify({ de: de, v: v })); } catch (e) {} }
+  function lida(k) { try { var g = JSON.parse(localStorage.getItem(k) || 'null'); return g && g.de && g.de === M.eu() ? g.v : null; } catch (e) { return null; } }
+
+  // ── o banco: erro com .tipo 'rede' (tenta depois) · 'login' (espera entrar de novo) · 'regra' (o banco recusou: mostra o motivo) ──
+  function falha(msg, tipo) { var e = new Error(msg); e.tipo = tipo; return e; }
+  async function chamar(url, op) {
+    var s = op.s || M.sessao(); if (!M.crachaOk(s)) throw falha('Entre de novo pelo Hub para enviar.', 'login');
+    var c = new AbortController(), t = setTimeout(function () { c.abort(); }, op.prazo || 20000), r, txt = '';
+    try {
+      r = await fetch(M.url + url, { method: op.method || 'POST', body: op.body, signal: c.signal,
+        headers: Object.assign({ apikey: M.anon, Authorization: 'Bearer ' + s.supa_token }, op.headers || {}) });
+      if (op.blob && r.ok) return await r.blob();
+      txt = await r.text();
+    } catch (e) { throw falha('Sem conexão.', 'rede'); } finally { clearTimeout(t); }
+    var j = null; try { j = txt ? JSON.parse(txt) : null; } catch (e) {}
+    if (r.ok) return j;
+    if (op.cru) return { http: r.status, j: j };
+    if (r.status === 401) throw falha('Entre de novo pelo Hub para enviar.', 'login');
+    if (r.status >= 500 || r.status === 429 || r.status === 408) throw falha('O servidor não respondeu.', 'rede');
+    if (r.status === 404) throw falha('Canhotos indisponível: avise o escritório.', 'rede');
+    throw falha(String((j && j.message) || 'O servidor recusou.'), 'regra');
+  }
+  function rpc(fn, p, s) { return chamar('/rest/v1/rpc/' + fn, { s: s, body: JSON.stringify({ p: p || {} }), headers: { 'Content-Type': 'application/json' } }); }
+
+  // ── a fila no aparelho ──
+  var _db = null;
+  function db() {
+    return _db || (_db = new Promise(function (ok, nao) {
+      var r = indexedDB.open('minha_canhotos', 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore('fila', { keyPath: 'uid' }); };
+      r.onsuccess = function () { r.result.onclose = r.result.onversionchange = function () { _db = null; }; ok(r.result); }; r.onerror = function () { _db = null; nao(r.error); };
+    }));
+  }
+  async function noBanco(modo, f) {
+    var d = await db(), t;
+    try { t = d.transaction('fila', modo); } catch (e) { _db = null; d = await db(); t = d.transaction('fila', modo); }      // o navegador fechou a ligação (volta do segundo plano)
+    return new Promise(function (ok, nao) { var q = f(t.objectStore('fila')); t.oncomplete = function () { ok(q && q.result); }; t.onerror = t.onabort = function () { nao(t.error); }; });
+  }
+  async function lerFila() {
+    try { var L = await noBanco('readonly', function (s) { return s.getAll(); }); S.fila = (L || []).filter(function (x) { return x.dono === M.eu(); }).sort(function (a, b) { return a.em - b.em; }); S.filaErro = false;
+      // a lembrança que o Hub lê para subir a fila sem a pessoa abrir a Minha área (só as identidades)
+      try { var k = 'minha_canhotos_v1:' + M.eu(), v = S.fila.filter(function (x) { return !x.parado; }).map(function (x) { return x.uid; }); if (v.length) localStorage.setItem(k, JSON.stringify({ fila: v })); else localStorage.removeItem(k); } catch (e) {}
+    } catch (e) { S.filaErro = true; }
+    return S.fila;
+  }
+  function porNaFila(it) { return noBanco('readwrite', function (s) { return s.put(it); }); }
+  function tirarDaFila(uid) { return noBanco('readwrite', function (s) { return s.delete(uid); }); }
+
+  async function enviarUm(it) {
+    // o mesmo crachá nos três passos: se outra pessoa entrar no meio, este canhoto não muda de dono
+    var s = M.sessao(); if (M.eu() !== it.dono) throw falha('Outra pessoa entrou neste aparelho.', 'login');
+    var r = await rpc('rh_canhoto_reservar', Object.assign({ uid: it.uid, dono: it.dono, bytes: it.foto.byteLength }, it.dados), s);
+    if (!r.ja) try {
+      // "já existe" ou recusa: a foto pode ter subido antes da queda; quem diz é a confirmação
+      var up = await chamar('/storage/v1/object/' + r.bucket + '/' + r.path, { s: s, body: new Blob([it.foto], { type: 'image/jpeg' }), headers: { 'Content-Type': 'image/jpeg' }, prazo: 60000, cru: true });
+      var c = await rpc('rh_canhoto_confirmar', { uid: it.uid }, s);
+      if (!c.ok && c.motivo === 'recusado') throw falha('A foto não chegou inteira. Fotografe de novo.', 'regra');
+      if (!c.ok) {
+        // o Storage respondeu e recusou: três vezes seguidas não é sinal ruim, a pessoa precisa saber
+        if (up && up.http >= 400 && up.http < 500 && [401, 408, 429].indexOf(up.http) < 0) { it.falhas = (it.falhas || 0) + 1; if (it.falhas >= 3) throw falha('O servidor não aceitou a foto. Tire outra; se repetir, avise o escritório.', 'regra'); await porNaFila(it).catch(function () {}); }
+        throw falha('A foto ainda não subiu.', 'rede');
+      }
+    } catch (e) { e.so = e.tipo === 'rede'; throw e; }                      // a reserva passou: o problema é deste item, não da rede toda
+  }
+  var rodando = null, depois = null;
+  function subir() {
+    if (outroDono()) return Promise.resolve(0);
+    if (rodando) return depois || (depois = rodando.then(function () { depois = null; return subir(); }));      // o que entrou agora vai na próxima volta
+    var faz = async function () {
+      var L = await lerFila(), foi = 0;
+      S.falta = '';
+      for (var i = 0; i < L.length; i++) {
+        var it = L[i]; if (it.parado) continue;
+        try { await enviarUm(it); S.foram[it.uid] = 1; await tirarDaFila(it.uid); foi++; }
+        catch (e) {
+          if (e.tipo === 'regra') { it.parado = e.message; await porNaFila(it).catch(function () {}); continue; }
+          S.falta = e.tipo === 'login' ? 'login' : e.so ? 'item' : 'rede';
+          if (e.so) continue;
+          break;                                                            // sem rede ou sem login: fica para depois
+        }
+      }
+      await lerFila();
+      if (foi) await atualizar();
+      return foi;
+    };
+    // uma aba por vez: duas abas do Hub não sobem a mesma foto juntas
+    rodando = (navigator.locks ? navigator.locks.request('minha_canhotos', faz) : faz()).catch(function () { return 0; }).then(function (n) { rodando = null; repintar(); return n; });
+    return rodando;
+  }
+  // outra pessoa entrou neste navegador: nada do que a primeira abriu fica à vista nem segue no nome da segunda
+  function outroDono() { var q = M.eu(); if (!q || q === S.quem) return false; location.reload(); return true; }
+  async function atualizar() {
+    if (S.semLogin) return;
+    var de = M.eu();
+    try { var r = await rpc('rh_canhoto_meus'); if (de !== M.eu()) return; S.meus = r; guarda('minha_canhotos_v1', S.meus, de); S.velho = false; S.erroLer = ''; S.dia = { local: relogio(), banco: S.meus.hoje }; }
+    catch (e) { S.meus = S.meus || lida('minha_canhotos_v1'); S.velho = true; S.erroLer = e.message; }
+  }
+  async function lerOS(q) {
+    var de = M.eu();
+    try { var r = await rpc('rh_canhoto_os', q ? { busca: q } : {}); if (!q) guarda('minha_canhoto_os_v1', r.os, de); return r.os || []; }
+    catch (e) { var g = lida('minha_canhoto_os_v1') || []; q = String(q || '').toLowerCase(); return g.filter(function (o) { return !q || (o.numero + ' ' + o.cliente).toLowerCase().indexOf(q) >= 0; }); }
+  }
+
+  // ── a foto ──
+  function reduzir(arq) {
+    return new Promise(function (ok, nao) {
+      var u = URL.createObjectURL(arq), im = new Image();
+      im.onerror = function () { URL.revokeObjectURL(u); nao(new Error('Não deu para abrir a foto. Tire outra.')); };
+      im.onload = function () {
+        var tenta = function (lado, q) {
+          var k = Math.min(1, lado / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(im.naturalWidth * k)); c.height = Math.max(1, Math.round(im.naturalHeight * k));
+          var x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height);
+          c.toBlob(function (b) {
+            if (!b) { URL.revokeObjectURL(u); nao(new Error('Não deu para preparar a foto. Tire outra.')); }
+            else if (b.size > 1900000 && lado > 700) tenta(lado * 0.7, 0.65);
+            else { URL.revokeObjectURL(u); b.arrayBuffer().then(ok, nao); }
+          }, 'image/jpeg', q);
+        };
+        tenta(1500, 0.74);
+      };
+      im.src = u;
+    });
+  }
+  function camera(pre) {
+    var i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.setAttribute('capture', 'environment'); i.id = 'cnArq'; i.style.display = 'none';
+    var velho = $('cnArq'); if (velho) velho.remove();
+    i.addEventListener('change', async function () {
+      var a = i.files && i.files[0]; i.remove(); if (!a) return;
+      var G = S.F = Object.assign({ valor: '', dia: hoje(), oque: '', deOs: null, osId: '', de: '' }, pre || {}); S.sair = false; S.aviso = null; S.perg = '';
+      if (G.url) URL.revokeObjectURL(G.url);
+      G.nova = G.lendo = true; G.foto = null; G.url = ''; ir('novo');        // a foto anterior não vale mais, e o Enviar espera a nova
+      try { var foto = await reduzir(a); G.foto = foto; G.url = URL.createObjectURL(new Blob([foto], { type: 'image/jpeg' })); }
+      catch (e) { if (S.F === G) S.aviso = { t: 'e', m: e.message }; }
+      G.lendo = false; if (S.F === G && S.tela === 'novo') novo();
+    });
+    document.body.appendChild(i); i.click();
+  }
+
+  // ── as telas ──
+  function pendencias() { var m = S.meus || {}; return (m.pedidos || []).length + (m.canhotos || []).filter(function (c) { return c.estado === 'devolvido'; }).length + S.fila.filter(function (x) { return x.parado; }).length; }
+  function cartao() {
+    var el = document.querySelector('[data-parte="Canhotos"]'); if (!el) return;
+    var n = pendencias(), q = S.fila.filter(function (x) { return !x.parado; }).length;
+    el.className = 'parte cn-larga';
+    if (el.parentNode.firstElementChild !== el && !el.dataset.cn) el.parentNode.insertBefore(el, el.parentNode.firstElementChild);
+    el.dataset.cn = '1';
+    el.innerHTML = '<b>📄 Canhotos' + (n ? ' <span class="cn-n" aria-label="' + n + ' para resolver">' + n + '</span>' : '') + '</b><small>' + (q ? q + (q === 1 ? ' esperando sinal' : ' esperando sinal') : 'Compra no cartão da empresa') + '</small>' +
+      '<div class="cn-l"><button type="button" class="cn-b p" data-cn="foto">📷 Fotografar</button><button type="button" class="cn-b" data-cn="meus">Ver os meus</button></div>';
+  }
+  function faixa() { return S.aviso ? '<div class="cn-av ' + S.aviso.t + '" role="status">' + esc(S.aviso.m) + (S.aviso.hub ? '<br><a class="cn-lk" style="display:inline-flex;align-items:center;color:inherit" href="index.html">Ir para o Hub</a>' : '') + '</div>' : ''; }
+  function titulo(t) { var h = document.querySelector('.top h1'); if (h) h.textContent = t; }
+  function osHTML() {
+    var F = S.F; if (F.deOs !== true) return '';
+    return '<input class="cn-c" id="cnBusca" style="margin-top:8px" placeholder="Buscar OS ou cliente" autocomplete="off" name="cn_busca_nofill" data-lpignore="true" data-1p-ignore value="' + esc(S.busca) + '"><div class="cn-os" id="cnOs">' + osLinhas() + '</div>';
+  }
+  function osLinhas() {
+    var F = S.F, L = S.os.slice(0, 8);
+    if (F.os && !L.some(function (o) { return o.id === F.osId; })) L.unshift(F.os);
+    return L.map(function (o) { return '<button type="button" data-cnos="' + esc(o.id) + '" aria-pressed="' + (o.id === F.osId) + '"><b>' + esc(o.numero) + '</b> · ' + esc(o.cliente) + '</button>'; }).join('') ||
+      '<small style="display:block;margin-top:8px;color:var(--text-secondary)">Nenhuma OS encontrada. Toque em “Não” e escreva a OS em “O que foi”.</small>';
+  }
+  function novo() {
+    var F = S.F, fr = ((S.meus && S.meus.frases) || []);
+    titulo('Novo canhoto');
+    M.corpo.innerHTML = '<div class="sec">' + (F.url ? '<div class="cn-foto"><img alt="Foto do canhoto" src="' + F.url + '"><button type="button" class="cn-b" data-cn="outra">Tirar outra</button></div>'
+        : F.lendo ? '<div class="cn-av" role="status">Preparando a foto…</div>' : '<button type="button" class="cn-b p w" data-cn="outra">📷 Fotografar</button>') +
+      '<label class="cn-r" for="cnV">Valor</label><input class="cn-c v" id="cnV" inputmode="numeric" autocomplete="off" placeholder="R$ 0,00" value="' + (F.valor ? esc(brl(F.valor)) : '') + '">' +
+      '<span class="cn-r">É de uma OS?</span><div class="cn-l" style="margin-top:0"><button type="button" class="cn-b" data-cnsn="1" aria-pressed="' + (F.deOs === true) + '">Sim</button><button type="button" class="cn-b" data-cnsn="0" aria-pressed="' + (F.deOs === false) + '">Não</button></div>' + osHTML() +
+      '<label class="cn-r" for="cnQ">O que foi (opcional)</label><input class="cn-c" id="cnQ" maxlength="140" autocomplete="off" placeholder="ex.: pedágio" value="' + esc(F.oque) + '">' +
+      (fr.length ? '<div class="cn-ch">' + fr.map(function (x) { return '<button type="button" data-cnfr="' + esc(x) + '">' + esc(x) + '</button>'; }).join('') + '</div>' : '') +
+      (F.outroDia || F.dia !== hoje() ? '<label class="cn-r" for="cnD">Dia da compra</label><input class="cn-c" type="date" id="cnD" max="' + hoje() + '" value="' + esc(F.dia) + '">'
+        : '<div style="margin:8px 0;font-size:14px;color:#D1D5DB">Compra de hoje · <button type="button" class="cn-lk" data-cn="outrodia">foi outro dia?</button></div>') +
+      '<div id="cnFim">' + fim() + '</div></div>';
+  }
+  function fim() {
+    if (S.perg) return '<div class="cn-av">' + esc(S.perg) + '<div class="cn-l"><button type="button" class="cn-b p" data-cn="' + (S.sair ? 'sairja' : 'enviarja') + '">' + (S.sair ? 'Sair sem enviar' : 'Enviar assim') + '</button><button type="button" class="cn-b" data-cn="naoperg">Voltar</button></div></div>';
+    return faixa() + '<button type="button" class="cn-b p w" style="margin-top:12px" data-cn="enviar">Enviar</button>';
+  }
+  function pintarFim() { var el = $('cnFim'); if (el) { el.innerHTML = fim(); if ((S.perg || S.aviso) && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' }); } }
+  var SIT = { enviado: ['', 'enviado'], conferido: ['k', 'conferido'], devolvido: ['d', 'devolvido'] };
+  function oque(c) { return c.descricao || c.loja || ''; }
+  function naoTem(id) { return '<label class="cn-r" for="cnM">Por que não tem?</label><input class="cn-c" id="cnM" maxlength="200" autocomplete="off" placeholder="ex.: perdi o canhoto" value="' + esc(S.respTxt) + '"><div class="cn-l"><button type="button" class="cn-b p" data-cn="responder" data-id="' + id + '">Responder</button><button type="button" class="cn-b" data-cn="fecha">Voltar</button></div>'; }
+  function meus() {
+    titulo('Meus canhotos');
+    var m = S.meus || {}, P = m.pedidos || [], C = m.canhotos || [], h = '', mes = '';
+    var naFila = {}; S.fila.forEach(function (x) { if (x.dados.de && !x.parado) naFila[x.dados.de] = 1; });
+    P = P.filter(function (c) { return !naFila[c.id]; }); C = C.filter(function (c) { return !naFila[c.id]; });
+    h += '<button type="button" class="cn-b p w" data-cn="foto" style="margin-bottom:14px">📷 Fotografar canhoto</button>' + (S.aviso ? '<div style="margin-bottom:14px">' + faixa() + '</div>' : '');
+    if (P.length) h += '<div class="sec"><h2>O ESCRITÓRIO PEDIU</h2>' + P.map(function (c) {
+      return '<div class="cn-it"><b>' + esc(brl(c.valor)) + (oque(c) ? ' · ' + esc(oque(c)) : '') + '</b><small>compra de ' + dia(c.data) + '</small>' +
+        (S.resp === c.id ? naoTem(c.id)
+          : '<div class="cn-l"><button type="button" class="cn-b p" data-cn="atender" data-id="' + c.id + '">Fotografar</button><button type="button" class="cn-b" data-cn="naotenho" data-id="' + c.id + '">Não tenho</button></div>') + '</div>'; }).join('') + '</div>';
+    if (S.filaErro) h += '<div class="cn-av e" style="margin-bottom:14px">Não deu para ler os canhotos guardados neste celular. Feche a página e abra de novo.</div>';
+    if (S.fila.length) h += '<div class="sec"><h2>NESTE CELULAR</h2>' + S.fila.map(function (x) {
+      return '<div class="cn-it"><div class="cn-x"><b>' + esc(brl(x.dados.valor)) + (x.dados.descricao ? ' · ' + esc(x.dados.descricao) : '') + '</b><span class="cn-s ' + (x.parado ? 'd' : 'g') + '">' + (x.parado ? 'não enviado' : !M.crachaOk(M.sessao()) ? 'falta entrar' : S.falta === 'item' ? 'tentando de novo' : rodando && navigator.onLine !== false ? 'enviando' : 'sem sinal') + '</span></div><small>' +
+        (x.parado ? 'Motivo: ' + esc(x.parado) : !M.crachaOk(M.sessao()) ? 'guardado no celular, sobe quando você entrar' : 'guardado no celular, sobe sozinho') + '</small>' +
+        (x.parado ? '<div class="cn-l"><button type="button" class="cn-b" data-cn="corrigir" data-id="' + x.uid + '">Corrigir</button><button type="button" class="cn-b" data-cn="descartar" data-id="' + x.uid + '">' + (S.cert === x.uid ? 'Toque de novo para apagar' : 'Apagar') + '</button></div>' : '') + '</div>'; }).join('') + '</div>';
+    var tot = {}; C.forEach(function (c) { var k = c.data.slice(0, 7); tot[k] = (tot[k] || 0) + Number(c.valor); });
+    C.forEach(function (c) {
+      var k = c.data.slice(0, 7), s = SIT[c.estado] || ['', c.estado];
+      if (k !== mes) { h += (mes ? '</div>' : '') + '<div class="sec"><h2>' + esc(new Date(k + '-15T12:00:00').toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }).toUpperCase()) + ' · ' + esc(brl(tot[k])) + '</h2>'; mes = k; }
+      h += '<div class="cn-it"><div class="cn-x"><b>' + esc(brl(c.valor)) + (oque(c) ? ' · ' + esc(oque(c)) : '') + '</b><span class="cn-s ' + s[0] + '">' + s[1] + '</span></div><small>' + dia(c.data) + (c.os_numero ? ' · OS ' + esc(c.os_numero) : '') + '</small>' +
+        (c.estado === 'devolvido' ? '<small>Motivo: ' + esc(c.motivo) + '</small><button type="button" class="cn-b w" style="margin-top:8px" data-cn="denovo" data-id="' + c.id + '">Fotografar de novo</button>' : '') + (S.resp === c.id ? naoTem(c.id) : '') +
+        (c.estado === 'devolvido' && S.resp !== c.id ? '<button type="button" class="cn-lk" data-cn="naotenho" data-id="' + c.id + '">Não tenho mais</button>' : '') +
+        '<button type="button" class="cn-lk" data-cn="ver" data-id="' + c.id + '">Ver a foto</button>' +
+        (c.estado === 'enviado' ? '<button type="button" class="cn-lk" data-cn="cancelar" data-id="' + c.id + '">' + (S.cert === c.id ? 'Toque de novo para cancelar' : 'Cancelar') + '</button>' : '') + '</div>';
+    });
+    if (mes) h += '</div>';
+    if (S.semLogin) h += '<div class="aviso"><b>Entre de novo pelo Hub</b>Os canhotos já enviados aparecem depois do login.<br><a href="index.html">Ir para o Hub</a></div>';
+    else if (!S.meus) h += S.velho ? '<div class="aviso"><b>Os enviados não apareceram</b>' + esc(S.erroLer) + '</div>' : '<div class="sec"><div class="esq"></div><div class="esq" style="width:70%"></div></div>';
+    else if (!C.length && !P.length && !S.fila.length) h += '<div class="aviso"><b>Nenhum canhoto ainda</b>Fotografe o canhoto logo depois da compra.</div>';
+    else if (S.velho) h += '<div class="pe">Lista da última leitura. ' + esc(S.erroLer) + '</div>';
+    M.corpo.innerHTML = h;
+  }
+  function pintar() { if (S.tela === 'novo' && S.F) novo(); else if (S.tela === 'meus') meus(); }
+  function repintar() {
+    if (S.tela === 'meus') { if (!(document.activeElement && document.activeElement.id === 'cnM')) meus(); }        // não apaga o motivo que se digita
+    else if (!S.tela) cartao();
+  }
+  function ir(t) {
+    if (t === S.tela) { pintar(); return; }
+    var dentro = !!S.tela; S.tela = t; S.sair = false; S.perg = '';
+    try { history[dentro ? 'replaceState' : 'pushState']({ cn: t }, '', '#canhotos'); } catch (e) {}
+    pintar(); try { window.scrollTo(0, 0); } catch (e) {}
+    if (t === 'novo') lerOS('').then(function (L) { S.os = L; var el = $('cnOs'); if (el && !S.busca) el.innerHTML = osLinhas(); });
+  }
+  function sair() { S.tela = ''; S.F = null; S.aviso = null; S.perg = ''; S.sair = false; S.busca = ''; titulo('Minha área'); M.inicio(); if (S.semLogin) semLogin(); }
+
+  // ── o que se toca ──
+  async function enviar(certo) {
+    var F = S.F; if (!F || S.enviando || outroDono()) return;
+    S.aviso = null;
+    var erro = F.lendo ? 'A foto está sendo preparada: toque em Enviar em seguida.' : !F.foto ? 'Fotografe o canhoto primeiro.' : !(F.valor > 0) ? 'Digite o valor.' : F.deOs === null ? 'É de uma OS? Toque em Sim ou Não.' : F.deOs && !F.osId ? 'Escolha a OS da compra.' : !F.dia || F.dia > hoje() ? 'Confira o dia da compra.' : '';
+    if (erro) { S.aviso = { t: 'e', m: erro }; S.perg = ''; pintarFim(); return; }
+    if (!certo) {
+      var igual = S.fila.some(function (x) { return x.uid !== F.uid && Number(x.dados.valor) === F.valor && x.dados.data === F.dia; }) ||
+        ((S.meus && S.meus.canhotos) || []).some(function (c) { return c.id !== F.de && Number(c.valor) === F.valor && c.data === F.dia; });
+      S.perg = igual ? 'Você já mandou um canhoto de ' + brl(F.valor) + (F.dia === hoje() ? ' hoje.' : ' nesse dia.') + ' Enviar outro?' : F.valor > 2000 ? 'O valor é ' + brl(F.valor) + ' mesmo?' : '';
+      if (S.perg) { S.sair = false; pintarFim(); return; }
+    }
+    S.enviando = true;
+    var u = F.uid && !F.nova ? F.uid : novoUid();                          // foto trocada = envio novo: o caminho antigo já pode ter a foto velha
+    var it = { uid: u, dono: S.quem, em: Date.now(), foto: F.foto, dados: { valor: F.valor.toFixed(2), data: F.dia, descricao: F.oque.trim(), de_os: F.deOs, os_id: F.deOs ? F.osId : '', de: F.de || '' } };
+    try {
+      await noBanco('readwrite', function (s) { if (F.uid && F.uid !== u) s.delete(F.uid); return s.put(it); });
+    } catch (e) { S.enviando = false; S.perg = ''; S.aviso = { t: 'e', m: (e && e.name === 'QuotaExceededError' ? 'Não coube no celular: libere espaço' : 'O celular não deixou guardar: feche outras abas') + ' e toque em Enviar de novo. O canhoto NÃO foi guardado.' }; pintarFim(); return; }
+    S.enviando = false;
+    var v = F.valor; if (F.url) URL.revokeObjectURL(F.url); S.F = null; S.busca = '';
+    S.aviso = { t: '', m: 'Enviando · ' + brl(v) + '…' }; S.fila = S.fila.filter(function (x) { return x.uid !== u && x.uid !== F.uid; }).concat(it); S.ultimo = u; ir('meus');
+    await subir();
+    if (S.ultimo !== u) return;                                            // já mandou outro: a faixa é do mais recente
+    var meu = S.fila.filter(function (x) { return x.uid === u; })[0];
+    S.aviso = S.foram[u] ? { t: 'k', m: 'Enviado · ' + brl(v) } : meu && meu.parado ? { t: 'e', m: 'O canhoto não foi aceito: veja o motivo abaixo.' } : M.crachaOk(M.sessao()) ? { t: '', m: 'Guardado no celular. Sobe sozinho quando houver sinal e a Minha área estiver aberta.' } : { t: '', m: 'Guardado no celular. Entre de novo pelo Hub para enviar.', hub: true };
+    if (S.tela === 'meus') repintar(); else S.aviso = null;
+  }
+  function doId(id) { var m = S.meus || {}; return (m.pedidos || []).concat(m.canhotos || []).filter(function (c) { return c.id === id; })[0]; }
+  function deNovo(c) { return { valor: Number(c.valor), dia: c.data, oque: c.descricao || '', deOs: c.estado === 'pedido' ? null : !!c.de_os, osId: c.os_id || '', os: c.os_id ? { id: c.os_id, numero: c.os_numero || '', cliente: '' } : null, de: c.id }; }
+  async function responder(id, acao, motivo) {
+    try { await rpc('rh_canhoto_responder', { id: id, acao: acao, motivo: motivo || '' }); S.resp = S.respTxt = ''; S.aviso = { t: 'k', m: acao === 'cancelar' ? 'Canhoto cancelado.' : 'Resposta enviada ao escritório.' }; }
+    catch (e) { S.aviso = { t: 'e', m: e.message }; }
+    await atualizar(); if (S.tela === 'meus') meus();
+  }
+  async function ver(c) {
+    var w = document.createElement('div'); w.className = 'cn-ver'; w.setAttribute('role', 'dialog'); w.innerHTML = '<span>Abrindo a foto…</span><button type="button" class="cn-b">Fechar</button>';
+    var u = ''; w.querySelector('button').addEventListener('click', function () { w.remove(); if (u) URL.revokeObjectURL(u); });
+    document.body.appendChild(w);
+    try { var b = await chamar('/storage/v1/object/authenticated/rh-canhotos/' + c.foto, { method: 'GET', blob: true, prazo: 30000 }); u = URL.createObjectURL(b); var im = document.createElement('img'); im.alt = 'Foto do canhoto'; im.src = u; w.replaceChild(im, w.querySelector('span')); }
+    catch (e) { var s = w.querySelector('span'); if (s) s.textContent = 'A foto não abriu: ' + e.message; }
+  }
+  document.addEventListener('click', function (ev) {
+    var b = ev.target.closest && ev.target.closest('[data-cn],[data-cnsn],[data-cnos],[data-cnfr]'); if (!b) return;
+    var F = S.F, a = b.getAttribute('data-cn'), id = b.getAttribute('data-id');
+    if (!F && (!a || /^(outra|enviar|enviarja|outrodia)$/.test(a))) return;
+    if (b.hasAttribute('data-cnsn')) { F.deOs = b.getAttribute('data-cnsn') === '1'; S.aviso = null; S.perg = ''; S.sair = false; pintar(); return; }
+    if (b.hasAttribute('data-cnos')) { F.osId = b.getAttribute('data-cnos'); F.os = S.os.filter(function (o) { return o.id === F.osId; })[0] || F.os; $('cnOs').innerHTML = osLinhas(); return; }
+    if (b.hasAttribute('data-cnfr')) { F.oque = b.getAttribute('data-cnfr'); $('cnQ').value = F.oque; return; }
+    if (a !== 'cancelar' && a !== 'descartar') S.cert = '';
+    if (a === 'foto') camera(); else if (a === 'outra') camera(F);
+    else if (a === 'meus') { S.aviso = null; ir('meus'); atualizar().then(repintar); subir(); }
+    else if (a === 'enviar') enviar(false); else if (a === 'enviarja') enviar(true);
+    else if (a === 'naoperg') { S.perg = ''; S.sair = false; pintarFim(); }
+    else if (a === 'sairja') { S.F = null; voltar(); }
+    else if (a === 'outrodia') { F.outroDia = true; pintar(); $('cnD').focus(); }
+    else if (a === 'atender' || a === 'denovo') { var c = doId(id); if (c) camera(deNovo(c)); }
+    else if (a === 'naotenho') { S.resp = id; S.respTxt = ''; meus(); $('cnM').focus(); }
+    else if (a === 'fecha') { S.resp = ''; meus(); }
+    else if (a === 'responder') { var m = $('cnM').value.trim(); if (m.length < 5) { $('cnM').focus(); $('cnM').placeholder = 'Escreva o motivo'; return; } b.disabled = true; responder(id, 'nao_tenho', m); }
+    else if (a === 'cancelar') { if (S.cert !== id) { S.cert = id; meus(); return; } S.cert = ''; b.disabled = true; responder(id, 'cancelar'); }
+    else if (a === 'descartar') { if (S.cert !== id) { S.cert = id; meus(); return; } S.cert = ''; tirarDaFila(id).then(lerFila).then(repintar); }
+    else if (a === 'corrigir') { var x = S.fila.filter(function (y) { return y.uid === id; })[0]; if (!x) return;
+      var d = x.dados; S.F = { uid: x.uid, foto: x.foto, url: URL.createObjectURL(new Blob([x.foto], { type: 'image/jpeg' })), valor: Number(d.valor), dia: d.data, oque: d.descricao, deOs: d.de_os, osId: d.os_id, os: d.os_id ? { id: d.os_id, numero: 'OS escolhida', cliente: '' } : null, de: d.de }; S.aviso = { t: 'e', m: x.parado }; ir('novo'); }
+    else if (a === 'ver') { var y = doId(id); if (y) ver(y); }
+  });
+  var tBusca = 0;
+  document.addEventListener('input', function (ev) {
+    var i = ev.target, F = S.F; if (i.id === 'cnM') { S.respTxt = i.value; return; }
+    if (!F || !i.id) return;
+    if (i.id === 'cnV') { var n = i.value.replace(/\D/g, '').replace(/^0+/, '').slice(0, 7); F.valor = n ? Number(n) / 100 : 0; i.value = n ? brl(F.valor) : ''; }
+    else if (i.id === 'cnQ') F.oque = i.value;
+    else if (i.id === 'cnD') F.dia = i.value;
+    else if (i.id === 'cnBusca') { S.busca = i.value; clearTimeout(tBusca); tBusca = setTimeout(async function () { var q = S.busca.trim(), L = await lerOS(q); if (S.busca.trim() === q) { S.os = L; var el = $('cnOs'); if (el) el.innerHTML = osLinhas(); } }, 250); }
+    else return;
+    if (i.id !== 'cnBusca' && (S.perg || S.aviso)) { S.perg = ''; S.aviso = null; S.sair = false; pintarFim(); }
+  });
+  // Voltar: o ‹ da tela e o do aparelho fazem o mesmo; canhoto começado pergunta antes de sair
+  function voltar() { try { if (history.state && history.state.cn) { history.back(); return; } } catch (e) {} sair(); }
+  function segura() { if (S.tela === 'novo' && S.F && (S.F.foto || S.F.lendo) && !S.sair) { S.sair = true; S.perg = 'O canhoto ainda não foi enviado.'; pintarFim(); return true; } return false; }
+  document.querySelector('.top .volta').addEventListener('click', function (ev) { if (!S.tela) return; ev.preventDefault(); if (!segura()) { S.F = null; voltar(); } });
+  window.addEventListener('popstate', function () {
+    if (!S.tela) return;
+    if (segura()) { try { history.pushState({ cn: S.tela }, '', '#canhotos'); } catch (e) {} return; }
+    sair();
+  });
+
+  // crachá vencido e sem sinal para entrar: ainda dá para fotografar; nada do servidor aparece, e o envio espera o login
+  async function semLogin() {
+    if (!M.eu() || M.d) return;
+    S.semLogin = true; S.quem = M.eu(); await lerFila();
+    if (S.tela || (!S.fila.length && !lida('minha_canhotos_v1'))) return;      // nunca usou neste aparelho: só o convite para entrar
+    var d = document.createElement('div'); d.className = 'sec'; d.style.marginTop = '14px'; d.innerHTML = '<div data-parte="Canhotos"></div>'; M.corpo.appendChild(d); cartao();
+  }
+  function entrou() { if (S.semLogin && S.tela !== 'novo' && M.crachaOk(M.sessao())) location.reload(); }
+  window.addEventListener('storage', function (ev) { if (ev.key === 'proper_session' && !outroDono()) entrou(); });
+  function pintou() { if (outroDono()) return; if (S.tela) { pintar(); return; } S.meus = S.meus || lida('minha_canhotos_v1'); cartao(); if (!S.leu) { S.leu = true; lerFila().then(repintar); atualizar().then(repintar); subir(); } }
+  document.addEventListener('minha:pintou', pintou);
+  window.addEventListener('online', function () { subir(); });
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && !outroDono()) { entrou(); if (S.leu) subir(); } });
+  setInterval(function () { if (S.fila.some(function (x) { return !x.parado; }) && navigator.onLine !== false) subir(); }, 60000);
+  if (M.d) pintou();                                                      // a página pode ter pintado antes deste bloco (crachá vencido, sem sinal)
+  else if (!M.crachaOk(M.sessao())) semLogin();
+  try { if (history.state && history.state.cn) history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+})();
+</script>
+<!-- ████ FIM MINHA CANHOTOS ████ -->
 <!-- ═══════════════════════════════════════════════════════════════════════════
      PWAIT v1 — A ESPERA FICA VISÍVEL, SEMPRE (+ GUARDA DE BOTÃO)   · hoje: v4
      Pedido do Fernando em 17/09/2026: "sempre programar pensando em otimizar
