@@ -1376,6 +1376,7 @@ try{
         (velho ? '' : '<button type="button" class="pt-b" style="background:#EE7625;border-color:#EE7625" data-pt="terminar">Terminar agora</button>') + '<button type="button" class="pt-b" data-pt="descartar">Descartar</button></div></div>';
     }
     var par = minhas.filter(function (x) { return x.parada; }), pen = minhas.filter(function (x) { return !x.parada; }), lem = lembrete(L), hj = dia(ag);
+    if (window.PONTO.fech) h += window.PONTO.fech.cartao();
     h += '<div class="pt-k"><div class="pt-l"><div><div class="pt-rel" id="ptRel">' + hm(ag) + '</div><div class="pt-s">' + semana(hj) + ', ' + br(hj) + '</div></div><div class="pt-s" style="text-align:right">Hoje: <b style="color:var(--text-primary)">' + txt(feitos) + '</b>' +
       (P && P.jornada && P.jornada.carga_min ? ' de ' + txt(P.jornada.carga_min) : '') + '</div></div>' + chips(L);
     if (P && P.hoje === hj && !P.dia_de_escala) h += '<div class="pt-av">' + (P.feriado ? 'Hoje é feriado (' + esc(P.feriado) + ').' : 'Hoje não é dia da sua escala.') + ' Se trabalhar, bata normalmente.</div>';
@@ -1479,6 +1480,7 @@ try{
   }
 
   // ── confirmar que é a pessoa ──
+  window.PONTO_X = { rpc: rpc, comPrazo: comPrazo, Erro: Erro, semRede: semRede, meu: meu, guardaMeu: guardaMeu, login: login, digitalAqui: digitalAqui, conferirDigital: conferirDigital, b64: b64, de64: de64, abrir: abrir, sair: sair };   // HUB VNOVO821: os Documentos usam (vale mesmo com ponto_off)
   function digitalAqui() { var d = meu('ponto_digital'); return d && window.PublicKeyCredential ? d : null; }
   function confirmar() {
     if (pinHa() < 5 * 6e4 && M.crachaOk(M.sessao())) return gravar('pin');
@@ -2012,7 +2014,7 @@ try{
 .pt-at .es-ent{grid-column:1/-1;border-color:#EE7625}
 </style>
 <script>
-/* ESPELHO_FOLHA_V1 INICIO · os textos do dia e o PDF do espelho. O MESMO texto na minha.html (ProperHub) e na rh.html (ProperAdmin): mudou aqui, muda lá (ProperCare-backlog#666) */
+/* ESPELHO_FOLHA_V1 INICIO · os textos do dia e o PDF do espelho. O MESMO texto na minha.html (ProperHub) e na rh.html (ProperAdmin): mudou aqui, muda lá (ProperCare-backlog#666 e #667) */
 window.ESPELHO = window.ESPELHO || (function () {
   'use strict';
   var SEM = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'], MES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
@@ -2075,31 +2077,45 @@ window.ESPELHO = window.ESPELHO || (function () {
   }
   function cabe(s, tam, min, max, n) { s = String(s || ''); while (tam > min && larg(s, tam, n) > max) tam -= 0.5; if (larg(s, tam, n) > max) { while (s.length > 1 && larg(s + '…', tam, n) > max) s = s.slice(0, -1); s += '…'; } return [s, tam]; }   // encolhe a letra até caber; se nem assim, corta com reticências
   var CINZA = '0.36 0.4 0.44', PRETO = '0.08 0.09 0.11', VERDE = '0.12 0.48 0.3', VERM = '0.71 0.14 0.09';
+  function txt(s, x, yy, tam, o) { o = o || {}; return 'BT /' + (o.n ? 'F2' : 'F1') + ' ' + tam + ' Tf ' + (o.c || PRETO) + ' rg ' + (o.d ? x - larg(s, tam, o.n) : x).toFixed(2) + ' ' + yy.toFixed(2) + ' Td (' + win(s).replace(/([\\()])/g, '\\$1') + ') Tj ET\n'; }
+  function risco(yy, a, b, cor, g) { return cor + ' RG ' + g + ' w ' + a + ' ' + yy.toFixed(2) + ' m ' + b + ' ' + yy.toFixed(2) + ' l S\n'; }
+  // folhas de texto (cada uma, os comandos dela) → o arquivo PDF
+  function montar(pg) {
+    var o = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[' + pg.map(function (x, i) { return (5 + i * 2) + ' 0 R'; }).join(' ') + ']/Count ' + pg.length + '>>', '<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>', '<</Type/Font/Subtype/Type1/BaseFont/Helvetica-Bold/Encoding/WinAnsiEncoding>>'], s = '%PDF-1.4\n', pos = [];
+    pg.forEach(function (x, i) { if (pg.length > 1) x += 'BT /F1 7 Tf ' + CINZA + ' rg 500 20 Td (' + win('Folha ' + (i + 1) + ' de ' + pg.length) + ') Tj ET\n'; o.push('<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 3 0 R/F2 4 0 R>>>>/Contents ' + (6 + i * 2) + ' 0 R>>', '<</Length ' + x.length + '>>\nstream\n' + x + 'endstream'); });
+    o.forEach(function (x, i) { pos.push(s.length); s += (i + 1) + ' 0 obj\n' + x + '\nendobj\n'; });
+    var ini = s.length; s += 'xref\n0 ' + (o.length + 1) + '\n0000000000 65535 f \n' + pos.map(function (p) { return String(p).padStart(10, '0') + ' 00000 n \n'; }).join('') + 'trailer\n<</Size ' + (o.length + 1) + '/Root 1 0 R>>\nstartxref\n' + ini + '\n%%EOF';
+    return new Blob([Uint8Array.from(s, function (ch) { return ch.charCodeAt(0) & 255; })], { type: 'application/pdf' });
+  }
+  // ── o mês fechado (#667): a escolha, as horas pagas e as assinaturas ──
+  function quando(ts) { return new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(ts)).replace(',', ' às'); }
+  function escolha(t, min) { return t === 'horas' ? 'em dinheiro, ' + hm(min) : t === 'limite_ir' ? 'em dinheiro até o limite do IR' : t === 'banco' ? 'tudo no banco' : 'sem acordo de banco de horas'; }
+  function assinou(a) { return a ? 'Assinado eletronicamente em ' + quando(a.em) + ' · ' + (a.metodo === 'pin' ? 'PIN' : 'digital') + (a.situacao === 'a_conferir' ? ' (em conferência)' : '') : 'aguardando a assinatura'; }
   function pdf(j) {
-    var pg = [], c = '', y = 0, X0 = 36, X1 = 559, t = j.totais, B = j.banco, P = j.pessoa, E = j.empresa, atual = j.mes === String(j.hoje).slice(0, 7), ez = t.dias_ez > 0 && !t.dias_aqui;
-    function tx(s, x, yy, tam, o) { o = o || {}; var v = win(s).replace(/([\\()])/g, '\\$1'), xx = o.d ? x - larg(s, tam, o.n) : x; c += 'BT /' + (o.n ? 'F2' : 'F1') + ' ' + tam + ' Tf ' + (o.c || PRETO) + ' rg ' + xx.toFixed(2) + ' ' + yy.toFixed(2) + ' Td (' + v + ') Tj ET\n'; }
+    var pg = [], c = '', y = 0, X0 = 36, X1 = 559, t = j.totais, B = j.banco, P = j.pessoa, E = j.empresa, atual = j.mes === String(j.hoje).slice(0, 7), ez = t.dias_ez > 0 && !t.dias_aqui, FE = j.fechamento && j.fechamento.codigo ? j.fechamento : null;
+    function tx(s, x, yy, tam, o) { c += txt(s, x, yy, tam, o); }
     function ret(x, yy, w, h, cor, borda) { c += borda ? cor + ' RG 0.7 w ' + x + ' ' + yy.toFixed(2) + ' ' + w + ' ' + h + ' re S\n' : cor + ' rg ' + x + ' ' + yy.toFixed(2) + ' ' + w + ' ' + h.toFixed(2) + ' re f\n'; }
-    function traco(yy, a, b, cor, g) { c += cor + ' RG ' + g + ' w ' + a + ' ' + yy.toFixed(2) + ' m ' + b + ' ' + yy.toFixed(2) + ' l S\n'; }
+    function traco(yy, a, b, cor, g) { c += risco(yy, a, b, cor, g); }
     function nm(s, x, yy, tam, min, max, n) { var q = cabe(s, tam, min, max, n); tx(q[0], x, yy, q[1], { n: n }); }
     function cor(v) { return v > 0 ? VERDE : v < 0 ? VERM : PRETO; }
     function cab() { ret(X0, y - 14, X1 - X0, 14, '0.12 0.16 0.22'); [['Dia', 40], ['Entrada', 98], ['Almoço', 138], ['Volta', 178], ['Saída', 218], ['Feitas', 294, 1], ['Saldo', 341, 1], ['Banco', 390, 1], ['Observação', 398]].forEach(function (h) { tx(h[0], h[1], y - 10, 7.5, { n: 1, d: h[2], c: '1 1 1' }); }); y -= 14; }
     function folha() { if (c) pg.push(c); c = ''; y = 806; }
     folha();
-    nm(E.nome || 'Empresa', X0, y - 10, 12, 9, 300, 1); tx('ESPELHO DE PONTO', X1, y - 6, 14, { n: 1, d: 1 }); tx(mes(j.mes) + (atual ? ' · até ' + br(j.hoje) : ''), X1, y - 19, 8.5, { d: 1 });
+    nm(E.nome || 'Empresa', X0, y - 10, 12, 9, 300, 1); tx(FE ? 'ESPELHO DE PONTO E TERMO MENSAL' : 'ESPELHO DE PONTO', X1, y - 6, FE ? 11 : 14, { n: 1, d: 1 }); tx(mes(j.mes) + (atual ? ' · até ' + br(j.hoje) : ''), X1, y - 19, 8.5, { d: 1 });
     traco(y - 27, X0, X1, '0.93 0.46 0.15', 1.6); y -= 35;
     [[X0, 'EMPRESA', E.nome || '—', ['CNPJ ' + cnpj(E.cnpj)].concat(linhas(E.endereco || '', 8, 240).slice(0, 2))], [301, 'FUNCIONÁRIO', P.nome, ['CPF ' + cpf(P.cpf), P.cargo || ''].concat(linhas(jornada(j.jornada), 8, 240).slice(0, 2)).filter(Boolean)]].forEach(function (k) {
       ret(k[0], y - 67, 258, 67, '0.82 0.84 0.87', 1); tx(k[1], k[0] + 7, y - 11, 6.5, { n: 1, c: CINZA }); nm(k[2], k[0] + 7, y - 23, 10, 7, 244, 1); k[3].forEach(function (s, i) { nm(s, k[0] + 7, y - 34 - i * 10, 8, 6, 244); }); });
     y -= 74;
     var fim = B ? B.fim : null, K = ez ? [['TRABALHADAS', hm(t.feitas)], ['BANCO NO MÊS, NO EZPOINT', sal(t.saldo), t.saldo], ['FALTAS', String(t.faltas)]]
-      : [['TRABALHADAS', hm(t.feitas)], ['PREVISTAS', hm(t.previstas)], ['SALDO DO MÊS', sal(t.saldo), t.saldo], ['BANCO', fim == null ? (B ? '—' : 'sem acordo') : sal(fim), fim], ['DOMINGO E FERIADO', hm(t.extra)], ['BATIDA FALTANDO', t.faltando + (t.faltando === 1 ? ' dia' : ' dias')]];
+      : [['TRABALHADAS', hm(t.feitas)], ['PREVISTAS', hm(t.previstas)], ['SALDO DO MÊS', sal(t.saldo), t.saldo], [FE ? 'BANCO NO FIM' : 'BANCO', fim == null ? (B ? '—' : 'sem acordo') : sal(fim), fim], ['DOMINGO E FERIADO', hm(t.extra)], FE ? ['PAGAS A 50%', hm(FE.pagas_min)] : ['BATIDA FALTANDO', t.faltando + (t.faltando === 1 ? ' dia' : ' dias')]];
     var w = (X1 - X0 - 7 * (K.length - 1)) / K.length; K.forEach(function (k, i) { var x = +(X0 + i * (w + 7)).toFixed(2); ret(x, y - 31, +w.toFixed(2), 31, '0.82 0.84 0.87', 1); tx(k[0], x + 6, y - 11, 6.2, { n: 1, c: CINZA }); tx(k[1], x + 6, y - 24, 10.5, { n: 1, c: cor(k[2] || 0) }); });
     y -= 38; cab();
     j.dias.forEach(function (d) {
       if (d.sit === 'antes') return;
-      var co = colunas(d), n = valem(d).length, O = linhas((co.todas ? ['batidas ' + co.todas] : []).concat(obs(d, !B)).join('; '), 7.8, X1 - 402), h = Math.max(15.6, O.length * 9 + 6.6);
+      var co = colunas(d), n = valem(d).length, O = linhas((co.todas ? ['batidas ' + co.todas] : []).concat(obs(d, !B)).join('; '), 7.8, X1 - 402), h = Math.max(FE ? 14.4 : 15.6, O.length * 9 + 6.6);
       if (y - h < 40) { folha(); cab(); }
       if (!n && !d.escala) ret(X0, y - h, X1 - X0, h, '0.95 0.95 0.96');
-      var b = y - 10.8; tx(br(d.dia), 40, b, 8.8, { n: 1 }); tx(sem(d.dia), 68, b, 8.8);
+      var b = y - (FE ? 10.2 : 10.8); tx(br(d.dia), 40, b, 8.8, { n: 1 }); tx(sem(d.dia), 68, b, 8.8);
       co.forEach(function (v, i) { tx(v, 98 + i * 40, b, v === 'ver ao lado' ? 6.5 : 8.8); });
       if (n) tx(hm(d.feitas), 294, b, 8.8, { d: 1 });
       if (d.saldo != null) tx(sal(d.saldo), 341, b, 8.8, { d: 1, n: 1, c: cor(d.saldo) });
@@ -2107,20 +2123,69 @@ window.ESPELHO = window.ESPELHO || (function () {
       O.forEach(function (s, i) { tx(s, 398, b - i * 9, 7.8); });
       y -= h; traco(y, X0, X1, '0.88 0.9 0.92', 0.5);
     });
-    var R = linhas('* incluída por ajuste · ° batida sem internet: vale a hora do toque · ' + (B ? 'Banco: acumulado até o fim do dia. ' : '') + (t.dias_ez ? 'As batidas e as contas dos dias do EzPoint são as de lá. ' : '') + 'Espelho para conferência; a assinatura vem com o fechamento do mês.', 7, X1 - X0);
-    if (y - 12 - R.length * 9 - 62 < 30) folha();
+    var R = linhas('* incluída por ajuste · ° batida sem internet: vale a hora do toque · ' + (B ? 'Banco: acumulado até o fim do dia' + (FE && FE.pagas_min ? ', antes das horas pagas (' + sal(B.antes) + ' − ' + hm(FE.pagas_min) + ' = ' + sal(B.fim) + ')' : '') + '. ' : '') + (t.dias_ez ? 'As batidas e as contas dos dias do EzPoint são as de lá. ' : '') + (FE ? '' : 'Espelho para conferência; a assinatura vem com o fechamento do mês.'), 7, X1 - X0);
+    var D = FE ? ['Declaro que conferi o espelho de ' + mes(j.mes).toLowerCase() + ' e que as batidas correspondem à jornada que cumpri' + (B && fim != null ? ', e que a opção abaixo é minha. Opção do mês: ' + escolha(FE.escolha || 'banco', FE.escolha_min) + '. Horas pagas do banco como hora extra de 50%: ' + hm(FE.pagas_min) + (B.venceu ? '. Horas vencidas, pagas a 50%: ' + hm(B.venceu) : '') + '. Banco no fim do mês: ' + sal(fim) + '.' : '. Sem acordo de banco de horas neste mês.')] : [];
+    D = D.length ? linhas(D[0], 8.5, X1 - X0) : D;
+    if (y - 12 - R.length * 9 - (FE ? 23 + D.length * 11 + 83 : 62) < (FE ? 22 : 30)) folha();
     y -= 12; R.forEach(function (s) { tx(s, X0, y, 7, { c: CINZA }); y -= 9; });
-    y -= 34; traco(y, X0, 280, PRETO, 0.8); traco(y, 315, X1, PRETO, 0.8);
-    nm(P.nome, X0, y - 11, 8.5, 6, 240); tx('Funcionário', X0, y - 21, 8, { c: CINZA }); nm(E.nome || '—', 315, y - 11, 8.5, 6, 240); tx('Empresa', 315, y - 21, 8, { c: CINZA });
+    if (FE) { y -= 10; tx('TERMO MENSAL', X0, y, 9.5, { n: 1 }); y -= 13; D.forEach(function (s) { tx(s, X0, y, 8.5); y -= 11; }); }
+    y -= FE ? 28 : 34; traco(y, X0, 280, PRETO, 0.8); traco(y, 315, X1, PRETO, 0.8);
+    nm(FE && FE.funcionario ? FE.funcionario.nome : P.nome, X0, y - 11, 8.5, 6, 240); tx('Funcionário', X0, y - 21, 8, { c: CINZA }); nm(E.nome || '—', 315, y - 11, 8.5, 6, 240); nm('Empresa' + (FE && FE.empresa ? ' · ' + FE.empresa.nome : ''), 315, y - 21, 8, 6, 240);
+    if (FE) {
+      [[X0, FE.funcionario], [315, FE.empresa]].forEach(function (k) { tx(assinou(k[1]), k[0], y - 31, 7.5, { c: k[1] ? VERDE : CINZA }); }); y -= 46;
+      tx('Código de conferência do mês (SHA-256): ' + FE.codigo + (FE.versao > 1 ? ' · versão ' + FE.versao : ''), X0, y, 6.8, { c: CINZA }); y -= 9;
+      if (FE.funcionario) tx('Assinatura eletrônica aceita no termo de adesão (MP 2.200-2/2001, art. 10, § 2º).', X0, y, 6.8, { c: CINZA });
+    }
     pg.push(c);
-    var o = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[' + pg.map(function (x, i) { return (5 + i * 2) + ' 0 R'; }).join(' ') + ']/Count ' + pg.length + '>>', '<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>', '<</Type/Font/Subtype/Type1/BaseFont/Helvetica-Bold/Encoding/WinAnsiEncoding>>'], s = '%PDF-1.4\n', pos = [];
-    pg.forEach(function (x, i) { if (pg.length > 1) x += 'BT /F1 7 Tf ' + CINZA + ' rg 500 20 Td (' + win('Folha ' + (i + 1) + ' de ' + pg.length) + ') Tj ET\n'; o.push('<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 3 0 R/F2 4 0 R>>>>/Contents ' + (6 + i * 2) + ' 0 R>>', '<</Length ' + x.length + '>>\nstream\n' + x + 'endstream'); });
-    o.forEach(function (x, i) { pos.push(s.length); s += (i + 1) + ' 0 obj\n' + x + '\nendobj\n'; });
-    var ini = s.length; s += 'xref\n0 ' + (o.length + 1) + '\n0000000000 65535 f \n' + pos.map(function (p) { return String(p).padStart(10, '0') + ' 00000 n \n'; }).join('') + 'trailer\n<</Size ' + (o.length + 1) + '/Root 1 0 R>>\nstartxref\n' + ini + '\n%%EOF';
-    return new Blob([Uint8Array.from(s, function (ch) { return ch.charCodeAt(0) & 255; })], { type: 'application/pdf' });
+    return montar(pg);
   }
-  function arquivo(j) { return 'espelho_' + j.mes + '_' + String(j.pessoa.nome || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '') + '.pdf'; }
-  return { hm: hm, sal: sal, br: br, brA: brA, sem: sem, mes: mes, mesMais: mesMais, valem: valem, obs: obs, ausencia: ausencia, pdf: pdf, arquivo: arquivo };
+  // ── o acordo de banco de horas e o termo de adesão (#667). d = o que o banco manda escrito neles; assina no gov.br ou no papel ──
+  function extenso(m) { return m % 60 ? m + ' minutos' : m === 60 ? '1 hora' : m / 60 + ' horas'; }
+  function hora(h) { h = String(h); return Number(h.slice(0, 2)) + 'h' + (h.slice(3, 5) === '00' ? '' : h.slice(3, 5)); }
+  function clausulas(tipo, d) {
+    var J = d.jornada, n = (J.dias || []).length, seg = (J.dias || []).join('') === '12345', sm = J.carga_min * n, pz = d.prazo_meses + (d.prazo_meses === 1 ? ' mês' : ' meses'), ez = Number(d.ez && d.ez.min) || 0;
+    if (tipo === 'adesao') return { titulo: 'TERMO DE ADESÃO AO PONTO E À ASSINATURA PELO CELULAR', intro: 'O funcionário declara que leu e concorda:', L: [
+      ['Ponto pelo celular.', 'Registro a entrada, o almoço e a saída no aplicativo da empresa, eu mesmo, na hora em que acontecem.'],
+      ['O que fica gravado.', 'Dia e hora, foto, local e a confirmação por digital ou PIN. O local é lido só na hora da batida.'],
+      ['Digital.', 'A minha digital não sai do meu celular. A empresa recebe só a confirmação de que fui eu.'],
+      ['PIN.', 'É pessoal. Não empresto e aviso o escritório se alguém souber.'],
+      ['Assinatura eletrônica.', 'Aceito que a digital ou o PIN valem como minha assinatura no espelho do mês, no holerite, nos documentos e na entrega de EPI (MP 2.200-2/2001, art. 10, § 2º).'],
+      ['Conferir e discordar.', 'Vejo minhas batidas, comprovantes e documentos quando quiser. Posso pedir correção ou discordar antes de assinar.'],
+      ['Sem sinal.', 'A batida fica guardada no celular e sobe quando o sinal voltar.'],
+      ['Almoço.', 'Fui orientado a fazer ' + extenso(J.almoco_min) + ' de almoço e a registrar a saída e a volta.'],
+      ['Meus dados.', 'São usados para o controle da jornada, a folha e as obrigações da lei. Só eu e o escritório autorizado vemos (Lei 13.709/2018).']] };
+    return { titulo: 'ACORDO INDIVIDUAL DE BANCO DE HORAS', intro: 'As partes combinam o banco de horas, por acordo individual escrito (CLT, art. 59, § 5º):', L: [
+      ['Jornada.', (seg ? 'Segunda a sexta' : 'Dias de trabalho: ' + (J.dias || []).map(function (x) { return SEM[Number(x) % 7]; }).join(', ')) + ', das ' + hora(J.entrada) + ' às ' + hora(J.saida) + ', com ' + extenso(J.almoco_min) + ' de almoço: ' + Math.floor(sm / 60) + (sm % 60 ? 'h' + z2(sm % 60) : ' horas') + ' por semana.' + (seg ? ' Sábado e domingo são de folga.' : '')],
+      ['O que entra.', 'As horas a mais de segunda a sábado entram no banco, uma por uma. O limite é de 2 horas a mais por dia (CLT, art. 59).'],
+      ['O que sai.', 'Atraso, saída antes do horário, falta não abonada e folga combinada saem do banco. Atestado, férias e folga dada pela empresa não saem.'],
+      ['Tolerância.', 'Diferença de até ' + d.tolerancia + ' minutos no dia conta como certo (CLT, art. 58, § 1º).'],
+      ['Domingo e feriado.', 'Ficam fora do banco e são pagos em dobro, salvo folga em outro dia.'],
+      ['Prazo.', 'Cada hora vale por ' + pz + ', contados do dia em que foi feita. As mais antigas saem primeiro.'],
+      ['Horas vencidas.', 'O que não virar folga em ' + pz + ' é pago como hora extra, com 50%.'],
+      ['Escolha do mês.', 'Até o 2º dia útil, o funcionário pode pedir em dinheiro, com 50%, horas que estão no banco. Sem escolha, elas ficam no banco.'],
+      ['Saldo anterior.', ez ? 'O saldo do controle antigo, de ' + sal(ez) + ', entra no banco na data desta assinatura' + (ez > 0 ? ' e vale por ' + pz : '') + '.' : 'Não há saldo de controle antigo: o banco começa em 00:00 na data desta assinatura.'],
+      ['Saída da empresa.', 'O saldo positivo é pago como hora extra (CLT, art. 59, § 3º). O negativo pode ser descontado, até o limite de um mês de remuneração (CLT, art. 477, § 5º).'],
+      ['Duração.', 'Vale a partir da assinatura, sem prazo para acabar. Qualquer parte pode encerrar com aviso escrito de 30 dias; o saldo segue os prazos acima.']] };
+  }
+  function termo(tipo, d) {
+    var K = clausulas(tipo, d), c = '', y = 780, X0 = 50, X1 = 545, E = d.empresa, P = d.pessoa, t = 13;
+    function p(neg, s, x) {                                                                            // um parágrafo, com o começo em negrito
+      var xx = x, N = neg.split(' ').map(function (w) { return [w, 1]; }).concat(s.split(' ').map(function (w) { return [w, 0]; }));
+      N.forEach(function (w) { var l = larg(w[0], 10.5, w[1]); if (xx > x && xx + l > X1) { xx = x; y -= 14; } c += txt(w[0], xx, y, 10.5, { n: w[1] }); xx += l + larg(' ', 10.5, 0); }); y -= 20;
+    }
+    while (larg(K.titulo, t, 1) > X1 - X0) t -= 0.5;
+    c += txt(K.titulo, 297.5 - larg(K.titulo, t, 1) / 2, y, t, { n: 1 }); y -= 30;
+    p('Empresa:', (E.nome || '—') + ', CNPJ ' + cnpj(E.cnpj) + (E.endereco ? ', ' + E.endereco : '') + '.', X0); y += 4; p('Funcionário:', P.nome + ', CPF ' + cpf(P.cpf) + (P.cargo ? ', ' + P.cargo.toLowerCase() : '') + '.', X0); y -= 4;
+    c += txt(K.intro, X0, y, 10.5); y -= 22;
+    K.L.forEach(function (l, i) { c += txt((i + 1) + '.', X0, y, 10.5); p(l[0], l[1], X0 + 20); });
+    y -= 34; [[X0, P.nome, 'Funcionário'], [312, E.nome || '—', 'Empresa']].forEach(function (k) { c += risco(y, k[0], k[0] + 233, PRETO, 0.8); var q = cabe(k[1], 9.5, 6.5, 233); c += txt(q[0], k[0], y - 12, q[1]) + txt(k[2], k[0], y - 23, 8.5, { c: CINZA }); });
+    y -= 62; [[X0, 1], [312, 2]].forEach(function (k) { c += risco(y, k[0], k[0] + 233, PRETO, 0.8) + txt('Testemunha ' + k[1] + ' (só se for no papel)', k[0], y - 12, 8.5, { c: CINZA }); });
+    return montar([c]);
+  }
+  function semAcento(s) { return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, ''); }
+  function arquivo(j) { return 'espelho_' + j.mes + '_' + semAcento(j.pessoa.nome) + (j.fechamento && j.fechamento.funcionario ? '_assinado' : '') + '.pdf'; }
+  function arquivoTermo(tipo, d) { return (tipo === 'acordo' ? 'acordo_banco_de_horas_' : 'termo_de_adesao_') + semAcento(d.pessoa.nome) + '.pdf'; }
+  return { hm: hm, sal: sal, br: br, brA: brA, sem: sem, mes: mes, mesMais: mesMais, valem: valem, obs: obs, ausencia: ausencia, pdf: pdf, arquivo: arquivo, quando: quando, escolha: escolha, assinou: assinou, termo: termo, arquivoTermo: arquivoTermo };
 })();
 /* ESPELHO_FOLHA_V1 FIM */
 /* 📅 MEU ESPELHO E BANCO (ProperCare-backlog#666), igual à tela da Engetap. Bloco próprio: usa as peças do ponto (PONTO.x) e abre os formulários dos pedidos. SQL RH_ESPELHO ANTES. Zero GAS.
@@ -2216,7 +2281,8 @@ window.ESPELHO = window.ESPELHO || (function () {
       if (so) h += '<div class="es-mi">' + mini('Trabalhadas', hm(t.feitas)) + mini('Banco no mês, no EzPoint', sal(t.saldo), 'o que entrou menos o que saiu', cor(t.saldo)) + '</div>';
       else h += banco() + '<div class="es-mi">' + mini('Trabalhadas', hm(t.feitas)) + mini(J.mes === J.hoje.slice(0, 7) ? 'Previstas até ontem' : 'Previstas', hm(t.previstas), ez ? 'só dos dias daqui' : '') + mini('Horas do mês', sal(t.saldo), J.banco ? 'só informativo, não some ao banco' : 'só informativo', cor(t.saldo)) + mini('Domingo e feriado', hm(t.extra), 'pagas a 100%' + (J.banco ? ', fora do banco' : '')) + '</div>';
       h += L || '<div class="pt-s pt-c" style="padding:14px 0">Nada neste mês.</div>';
-      if (L) h += '<div class="pt-av r" id="ptErro" role="alert" style="display:none"></div><button type="button" class="pt-b" data-es="pdf">Baixar em PDF</button>';
+      if (L) h += '<div class="pt-av r" id="ptErro" role="alert" style="display:none"></div><button type="button" class="pt-b" data-es="pdf">' + (J.fechamento && J.fechamento.funcionario ? 'Baixar o espelho assinado' : 'Baixar em PDF') + '</button>';
+      if (PONTO.fech) h += PONTO.fech.noEspelho(J.mes);
     }
     T.abrir('espelho', 'Meu espelho e banco', h); if (era) window.scrollTo(0, y);
   }
@@ -2259,5 +2325,279 @@ window.ESPELHO = window.ESPELHO || (function () {
 })();
 </script>
 <!-- ████ FIM HUB VNOVO666 ████ -->
+
+<!-- ████ INICIO HUB VNOVO667 · ✍ FECHAR O MÊS E DOCUMENTOS DO PONTO (ProperCare-backlog#667, Minha área e ponto 5/6) ████ -->
+<style>
+.fe-l{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid #2B3544;font-size:14px;font-variant-numeric:tabular-nums}.fe-l:first-child{border-top:0;padding-top:0}.fe-l:last-child{padding-bottom:0}.fe-l b{white-space:nowrap}
+.fe-op{display:flex;gap:10px;align-items:flex-start;padding:9px 0;font-size:14.5px;line-height:1.3;cursor:pointer;min-height:44px}.fe-op input{flex:none;width:20px;height:20px;margin:1px 0 0;accent-color:#EE7625}.fe-op small{display:block;color:var(--text-secondary);font-size:12.5px;margin-top:2px}
+.fe-ps{display:flex;align-items:center;justify-content:center;gap:18px;margin:4px 0 8px;font-size:24px;font-weight:700;font-variant-numeric:tabular-nums}.fe-ps .pt-b{width:52px;margin:0;padding:6px;font-size:22px}
+.fe-tt{color:var(--text-secondary);font-size:12px;font-weight:700;letter-spacing:.03em;margin-bottom:4px}
+.pt-b.fe-n{border-color:#7F1D1D;color:#FCA5A5}.fe-la{border-color:#D97706}.fe-vd{border-color:#166534}
+.fe-st{border-radius:20px;padding:2px 9px;font-size:12px;font-weight:700;white-space:nowrap;background:#374151;color:#D1D5DB}.fe-st.a{background:#422006;color:#FBBF24}.fe-st.o{background:#052E16;color:#86EFAC}
+</style>
+<script>
+/* ✍ FECHAR O MÊS E DOCUMENTOS DO PONTO (ProperCare-backlog#667), igual à tela da Engetap. SQL RH_FECHAMENTO ANTES. Zero GAS.
+   · As contas, os prazos e o que se assina são do banco: a tela mostra e devolve o código do espelho que leu. Mudou no caminho, o banco recusa.
+   · Assinar = a digital (o servidor confere depois) ou o PIN digitado agora. Sem o termo de adesão aceito, dá para conferir e discordar, mas não assinar.
+   · O acordo e o termo são assinados no gov.br, fora daqui: a tela gera o PDF com os dados da pessoa e recebe o arquivo assinado.
+   Chave de volta: localStorage ponto_fech_off = 1. */
+(function () {
+  'use strict';
+  var M = window.MINHA, T = window.PONTO && PONTO.x, X = window.PONTO_X, E = window.ESPELHO; if (!T || !X || !E || !E.termo || !PONTO.espelho || PONTO.fech) return;
+  try { if (localStorage.getItem('ponto_fech_off') === '1') return; } catch (e) {}
+  var esc = T.esc, hm = E.hm, sal = E.sal, br = E.br;
+  var D = null, lidoEm = 0, lendo = null, dono = '', mes = '', S = {}, Q = null, G = null, indo = '', depois = null, pedi = {};      // S = o que se está escolhendo no mês · Q = os documentos · G = o aviso verde
+  function nome(m) { return E.mes(m).split(' de ')[0].toLowerCase(); }
+  function achar(m) { return ((D && D.meses) || []).filter(function (x) { return x.mes === m; })[0]; }
+  function na(t) { return T.tela() === t; }
+  function cor(v) { return v > 0 ? 'es-pos' : v < 0 ? 'es-neg' : ''; }
+  function bt(k, rot, cls, at, dis) { return '<button type="button" class="pt-b' + (cls ? ' ' + cls : '') + '" data-fe="' + k + '"' + (at || '') + (dis || indo ? ' disabled' : '') + '>' + rot + '</button>'; }
+  function doMes(m) { return ' data-mes="' + m + '"'; }
+  var ERRO = '<div class="pt-av r" id="feErro" role="alert" style="display:none"></div>';
+  function aviso(t) { var a = T.el('feErro'); if (a) { a.textContent = t; a.style.display = t ? '' : 'none'; if (t && a.scrollIntoView) a.scrollIntoView({ block: 'nearest' }); } }
+  function verde() { var g = G; return g && Date.now() - g.em < 20000 ? '<div class="pt-av es-ok" role="status">' + g.t + '</div>' : ''; }
+
+  function ler(ja) {
+    if (lendo && !ja) return lendo; var de = M.eu(), q;
+    q = lendo = T.rpc('rh_fech_meu', {}).then(function (j) {
+      if (de !== M.eu() || lendo !== q) return; D = j; lidoEm = Date.now(); T.guardaMeu('ponto_fech', j);
+      j.meses.forEach(function (m) { var a = m.fechamento.funcionario; if (a && a.situacao === 'a_conferir' && !pedi[a.ref]) { pedi[a.ref] = 1; X.conferirDigital(a.ref); } });      // a conferência que não chegou é pedida de novo
+    }).then(function () { if (lendo === q) lendo = null; }, function (e) { if (lendo === q) lendo = null; throw e; });
+    return q;
+  }
+  function relido() { if (na('fech')) { if (!ocupado()) pintar(); } else if (!T.tela()) T.pintarCartao(); }
+  function ocupado() { return !!(indo || S.mexeu); }
+
+  // ── o que o mês pede da pessoa ──
+  function pede(m) {
+    var f = m.fechamento;
+    if (f.situacao === 'aberto' && f.reaberto_em) return 'reaberto';
+    if (escolhe(m) && !f.escolha) return 'escolher';
+    if (f.situacao === 'liberado') return 'assinar';
+    if (f.situacao === 'discordou' && f.resposta) return 'resposta';
+    return '';
+  }
+  function escolhe(m) { return m.fechamento.situacao === 'aberto' && !m.fechamento.versao && m.disponivel > 0 && D.hoje <= m.prazos.escolha_ate; }
+  function cartao() {                                                                                 // na Minha área, em cima do ponto
+    if (!D) return ''; var h = '', tx = {
+      escolher: function (m) { return 'O ponto de ' + nome(m.mes) + ' fechou. Até ' + br(m.prazos.escolha_ate) + ', diga se as horas a mais ficam no banco ou vão em dinheiro.'; },
+      assinar: function (m) { return 'O espelho de ' + nome(m.mes) + ' está pronto para você conferir e assinar.'; },
+      resposta: function (m) { return 'O escritório respondeu o que você escreveu sobre ' + nome(m.mes) + '.'; },
+      reaberto: function (m) { return 'O escritório reabriu ' + nome(m.mes) + ' para acertar. Depois ele libera de novo e você assina.'; } };
+    D.meses.slice().reverse().forEach(function (m) { var p = pede(m); if (p) h += '<div class="pt-k fe-la"><b>Fechar ' + nome(m.mes) + '</b><div class="pt-s" style="margin:4px 0 2px">' + tx[p](m) + '</div>' + bt('mes', 'Abrir', p === 'reaberto' ? '' : 'p', doMes(m.mes)) + '</div>'; });
+    var f = [['adesao', 'o termo de adesão'], ['acordo', 'o acordo de banco de horas']].filter(function (k) { return /falta|recusado/.test(D[k[0]].situacao); });
+    if (f.length) h += '<div class="pt-k fe-la"><b>Documentos do ponto</b><div class="pt-s" style="margin:4px 0 2px">Falta assinar ' + f.map(function (k) { return k[1]; }).join(' e ') + '. É uma vez só.</div>' + bt('docs', 'Abrir') + '</div>';
+    return h;
+  }
+  function noEspelho(m) {                                                                             // no fim do Meu espelho
+    var x = achar(m), s = x && x.fechamento.situacao;
+    return (x ? bt('mes', s === 'liberado' ? 'Fechar ' + nome(m) + ': assinar' : s === 'assinado' ? 'Ver o fechamento de ' + nome(m) : 'Fechar ' + nome(m), s === 'liberado' ? 'p' : '', doMes(m)) : '') + bt('docs', 'Documentos do ponto');
+  }
+
+  // ── a tela do mês ──
+  function lin(r, v, c) { return '<div class="fe-l"><span>' + r + '</span><b class="' + (c || '') + '">' + v + '</b></div>'; }
+  function resumo(m) {
+    var t = m.totais, B = m.banco, f = m.fechamento, ab = f.situacao === 'aberto';
+    return '<div class="pt-k">' + lin('Horas a mais no mês', sal(B ? B.entrou : t.mais), 'es-pos') + lin('Horas a menos', sal(-(B ? B.saiu : t.menos)), (B ? B.saiu : t.menos) ? 'es-neg' : '') + lin('Domingo e feriado (100%)', hm(t.extra)) +
+      (B ? (B.venceu ? lin('Venceram no banco (pagas a 50%)', hm(B.venceu)) : '') + (!ab && f.pagas_min ? lin('Pagas do banco (hora extra 50%)', hm(f.pagas_min)) : '') + lin('Banco no fim do mês', sal(B.fim), cor(B.fim)) : '') + '</div>' +
+      (B ? '' : '<div class="pt-s" style="margin:-4px 0 14px">Neste mês você não tinha acordo de banco de horas: as horas a mais são hora extra (50%) e o que faltou o escritório decide com você.</div>');
+  }
+  function opcao(k, t, s) { return '<label class="fe-op"><input type="radio" name="feOp" value="' + k + '"' + (S.tipo === k ? ' checked' : '') + (indo ? ' disabled' : '') + '><span><b>' + t + '</b><small>' + s + '</small></span></label>'; }
+  function escolha(m) {
+    var f = m.fechamento, ate = br(m.prazos.escolha_ate);
+    return '<div class="pt-k"><div class="fe-tt">O QUE FAZER COM AS HORAS DO BANCO (' + hm(m.disponivel) + ')</div><div role="radiogroup" aria-label="O que fazer com as horas do banco">' + opcao('banco', 'Tudo no banco', 'vira folga; vence em ' + (m.banco.prazo_meses || 6) + ' meses') +
+      opcao('limite_ir', 'Em dinheiro até o limite do IR', 'o contador diz quanto dá sem passar do limite; o resto fica no banco') + opcao('horas', 'Em dinheiro: escolher as horas', 'hora extra com 50%') + '</div>' +
+      (S.tipo === 'horas' ? '<div class="fe-ps">' + bt('menos', '−', '', ' aria-label="Menos 30 minutos"', S.min <= Math.min(30, m.disponivel)) + '<span id="feMin" aria-live="polite">' + hm(S.min) + '</span>' + bt('mais', '+', '', ' aria-label="Mais 30 minutos"', S.min >= m.disponivel) + '</div>' : '') +
+      '<div class="pt-s">' + (f.escolha ? 'Guardado: <b>' + E.escolha(f.escolha, f.escolha_min) + '</b>. Dá para mudar até ' + ate + '.' : 'Sem escolha até ' + ate + ', tudo fica no banco.') + '</div></div>' + ERRO + bt('salvar', indo === 'salvar' ? 'Salvando…' : 'Salvar a escolha', 'p', doMes(m.mes), !S.tipo || (f.escolha && !S.mexeu));
+  }
+  function espera(m) {
+    var f = m.fechamento, F = m.falta, h = '';
+    if (f.reaberto_em) h += '<div class="pt-k fe-la"><b>O mês foi reaberto</b><div class="pt-s" style="margin-top:4px">' + (f.reaberto_motivo ? '“' + esc(f.reaberto_motivo) + '”<br>' : '') + 'Depois do acerto, o escritório libera de novo e você assina aqui.</div><button type="button" class="pt-b" data-pp="abrir">Pedidos e ajustes</button></div>';
+    else if (!escolhe(m)) h += '<div class="pt-k"><b>O escritório está fechando este mês</b><div class="pt-s" style="margin-top:4px">Quando ele liberar, você confere e assina aqui.' + (D.hoje <= m.prazos.pagas_ate ? ' A previsão é até ' + br(m.prazos.pagas_ate) + '.' : '') + '</div></div>' + (f.escolha ? sua(m) : '');
+    if (F && F.tipo === 'batida') h += '<div class="pt-av">Falta uma batida em ' + (F.n > 1 ? F.n + ' dias, a primeira em ' : '') + br(F.dia) + '. Peça o acerto para o mês poder fechar.<button type="button" class="pt-b" data-pp="novo" data-tipo="esqueci" data-dia="' + esc(F.dia) + '">Esqueci de bater</button></div>';
+    if (F && F.tipo === 'lancada') h += '<div class="pt-av">O escritório lançou batida para você confirmar.<button type="button" class="pt-b" data-pp="abrir">Ver e responder</button></div>';
+    return h;
+  }
+  function sua(m) { var f = m.fechamento; return m.banco ? '<div class="pt-k"><div class="fe-l"><span>' + (f.escolha ? 'Sua escolha' : 'Horas do banco') + '</span><b style="white-space:normal;text-align:right">' + E.escolha(f.escolha || 'banco', f.escolha_min) + '</b></div>' + (f.escolha_escritorio ? '<div class="pt-s" style="margin-top:4px">Combinada com o escritório e lançada por ' + esc(f.escolha_escritorio) + '.</div>' : '') + '</div>' : ''; }
+  function conferir(m) { return '<button type="button" class="pt-b" data-es="mes" data-mes="' + m.mes + '">Conferir o espelho do mês</button>'; }
+  function assinado(m) {
+    var f = m.fechamento, a = f.funcionario, e = f.empresa, q = function (x) { return E.quando(x.em) + (x.metodo === 'pin' ? ', com o PIN' : ', com a digital') + (x.situacao === 'a_conferir' ? ' (conferindo)' : ''); };
+    return sua(m) + '<div class="pt-k fe-vd"><b class="es-pos">✓ Assinado</b><div class="pt-s" style="margin-top:4px">' + q(a) + '.<br>Empresa: ' + (e ? esc(e.nome) + ', ' + q(e) : 'aguardando assinar') + '.</div></div>' + ERRO + bt('baixar', indo === 'baixar' ? 'Baixando…' : 'Baixar o espelho assinado', '', doMes(m.mes)) + conferir(m);
+  }
+  function assinar(m) {
+    var f = m.fechamento, ok = D.adesao.situacao === 'assinado', dig = X.digitalAqui(), h = '';
+    if (f.situacao === 'discordou') h += '<div class="pt-k fe-la"><b>Você discordou</b> <span class="pt-s">em ' + E.quando(f.discordo_em).slice(0, 5) + '</span><div style="margin:6px 0;overflow-wrap:anywhere">“' + esc(f.discordo) + '”</div><div class="pt-s">' + (f.resposta ? '<b style="color:var(--text-primary)">Resposta do escritório:</b> “' + esc(f.resposta) + '”' : 'O escritório ainda não respondeu.') + '</div></div>';
+    h += sua(m); if (!ok) h += '<div class="pt-av">Para assinar pelo celular, falta o seu <b>termo de adesão</b>. ' + (D.adesao.situacao === 'enviado' ? 'Você já enviou: o escritório está conferindo.' : 'É uma vez só.') + bt('docs', 'Abrir os documentos') + '</div>';
+    h += conferir(m); if (ok) h += '<label class="pt-k fe-op" style="margin-top:12px;padding:14px 16px"><input type="checkbox" id="feOk"' + (S.ok ? ' checked' : '') + '><span>Conferi o espelho de ' + nome(m.mes) + ', as batidas correspondem à jornada que cumpri' + (m.banco ? ' e a escolha acima é minha' : '') + '.</span></label>';
+    h += ERRO; if (T.semRede()) h += '<div class="pt-av">Sem internet. Para assinar é preciso sinal.</div>';
+    if (dig) h += bt('digital', indo === 'digital' ? 'Assinando…' : 'Assinar com a digital', 'p', doMes(m.mes), !ok) + (ok ? bt('pin', 'Usar o PIN', '', doMes(m.mes)) : ''); else h += bt('pin', indo === 'pin' ? 'Assinando…' : 'Assinar', 'p', doMes(m.mes), !ok);
+    return h + bt('nao', f.situacao === 'discordou' ? 'Escrever de novo' : 'Discordo', 'fe-n', doMes(m.mes));
+  }
+  function outros() {
+    var R = { aberto: ['em aberto', ''], liberado: ['assinar', 'a'], discordou: ['você discordou', 'a'], assinado: ['assinado', 'o'] }, L = D.meses.filter(function (x) { return x.mes !== mes; });
+    return L.length ? '<div class="pt-k" style="margin-top:18px"><div class="fe-tt">OUTROS MESES</div>' + L.map(function (x) { var r = R[x.fechamento.situacao]; return '<button type="button" class="pt-lin" data-fe="mes"' + doMes(x.mes) + '><span>' + E.mes(x.mes) + '</span><span class="fe-st ' + r[1] + '">' + r[0] + '</span></button>'; }).join('') + '</div>' : '';
+  }
+  function pintar(erro) {
+    var m = achar(mes), h = '', y = window.scrollY, era = na('fech'), s, foco = document.activeElement && document.activeElement.name === 'feOp';
+    if (!m) h = erro ? falha(erro, 'mes', doMes(mes)) : D ? '<div class="pt-k pt-s pt-c">Este mês não se fecha aqui.</div>' : '<div class="pt-k"><div class="esq"></div><div class="esq"></div></div>';
+    else { s = m.fechamento.situacao; if (escolhe(m) && !S.tipo) { S.tipo = m.fechamento.escolha || ''; S.min = m.fechamento.escolha_min || Math.min(m.disponivel, 60); }
+      h = verde() + (erro ? '<div class="pt-av">' + (erro.tipo === 'pin' ? 'A sua sessão venceu.<button type="button" class="pt-b" data-pt="pin">Digitar o PIN</button>' : 'Sem conexão. O que aparece é da última leitura.') + '</div>' : '') + resumo(m) + (s === 'aberto' ? espera(m) + (escolhe(m) ? escolha(m) : '') + conferir(m) : s === 'assinado' ? assinado(m) : assinar(m)) + outros(); }
+    T.abrir('fech', 'Fechar ' + (mes ? nome(mes) : 'o mês'), h); if (era) window.scrollTo(0, y); if (foco) { var o = M.corpo.querySelector('[name="feOp"]:checked'); if (o) o.focus(); }
+  }
+  function falha(e, k, at) { return '<div class="pt-av">' + (e.tipo === 'pin' ? 'A sua sessão venceu.<button type="button" class="pt-b" data-pt="pin">Digitar o PIN</button>' : 'Não abriu agora. ' + esc(e.message) + bt(k, 'Tentar de novo', '', at)) + '</div>'; }
+  function abrir(m) { if (m !== mes || !na('fech')) { S = {}; if (na('fech')) window.scrollTo(0, 0); } mes = m; pintar(); return ler(true).then(relido, function (e) { if (na('fech') && !ocupado()) pintar(e); }); }
+  function guarda(m, t) { D.meses = D.meses.map(function (x) { return x.mes === m.mes ? m : x; }); T.guardaMeu('ponto_fech', D); S = {}; G = { t: t, em: Date.now() }; }
+
+  async function salvar() {
+    if (indo || !S.tipo) return; indo = 'salvar'; pintar(); var meu = mes, eu = M.eu(), r, er = '';
+    try { r = await T.rpc('rh_fech_escolher', { mes: meu, tipo: S.tipo, min: S.tipo === 'horas' ? S.min : undefined }); } catch (e) { er = e.tipo === 'pin' ? 'A sua sessão venceu: volte, digite o PIN e salve de novo.' : e.tipo === 'rede' ? 'Não foi salvo: ' + e.message + ' Tente de novo.' : e.message; }
+    indo = ''; if (eu !== M.eu()) return; if (r) guarda(r, 'Escolha guardada.'); if (na('fech') && mes === meu) { pintar(); if (er) aviso(er); }
+  }
+
+  // ── assinar ──
+  function confere() { var c = T.el('feOk'); S.ok = !!(c && c.checked); if (!S.ok) { aviso('Marque que você conferiu o espelho.'); if (c) c.focus(); } return S.ok; }
+  async function gravar(m, metodo, digital) {                                                         // → '' ou o que fazer: 'pin'
+    var f = m.fechamento, j, eu = M.eu(), er;
+    try { j = await T.rpc('rh_fech_assinar', { uid: f.uid, codigo: f.codigo, conferi: true, metodo: metodo, digital: digital, aparelho: String(navigator.userAgent || '').slice(0, 80) }); }
+    catch (e) {
+      if (e.tipo === 'pin') { indo = ''; return telaPin(m); } er = e;
+      try { await ler(true); } catch (x) {} var a = achar(m.mes);                                        // a resposta pode ter se perdido depois de gravada: quem diz é o banco
+      if (a && a.fechamento.situacao === 'assinado' && a.fechamento.codigo === f.codigo) j = { ok: true, mes: a };
+    }
+    indo = ''; if (eu !== M.eu()) return;
+    if (!j) { S.ok = false; mes = m.mes; pintar(); aviso(er.tipo === 'rede' ? 'Não foi assinado: ' + er.message + ' Tente de novo.' : er.message); return; }
+    if (!j.ok) { if (j.motivo === 'termo') { ler(true).then(relido, function () {}); mes = m.mes; pintar(); aviso(j.erro); return; } return telaPin(m, j.motivo === 'pin' ? '' : j.erro); }
+    guarda(j.mes, 'Assinado. Obrigado!'); if (j.ref && metodo === 'digital') { pedi[j.ref] = 1; X.conferirDigital(j.ref); setTimeout(function () { ler(true).then(relido, function () {}); }, 5000); }
+    if (na('fech') || na('fech_pin')) { mes = m.mes; pintar(); window.scrollTo(0, 0); }
+  }
+  async function digital(m) {
+    var g = X.digitalAqui(), p, a; if (!g || !confere()) return; indo = 'digital'; pintar();
+    try {
+      a = await navigator.credentials.get({ publicKey: { challenge: await crypto.subtle.digest('SHA-256', new TextEncoder().encode(m.desafio)), rpId: location.hostname, allowCredentials: [{ type: 'public-key', id: X.de64(g.credencial), transports: ['internal'] }], userVerification: 'required', timeout: 60000 } });
+      p = { credencial: g.credencial, auth: X.b64(a.response.authenticatorData), cliente: X.b64(a.response.clientDataJSON), assinatura: X.b64(a.response.signature) };
+    } catch (e) { indo = ''; if (na('fech')) telaPin(m, 'A digital não foi lida. Use o PIN.'); return; }
+    if (na('fech') && mes === m.mes) gravar(m, 'digital', p); else indo = '';
+  }
+  function comPin(m) { if (!confere()) return; indo = 'pin'; pintar(); gravar(m, 'pin'); }                // PIN digitado há pouco serve; senão o banco pede e a tela abre
+  function telaPin(m, erro, fim) {
+    depois = fim || function () { gravar(m, 'pin'); };
+    T.abrir('fech_pin', m ? 'Assinar ' + nome(m.mes) : 'Digite o seu PIN', '<div class="pt-k"><b>Confirme que é você</b><div class="pt-s">' + (m ? 'O PIN vale como a sua assinatura no espelho de ' + nome(m.mes) + '.' : 'A sua sessão venceu.') + '</div><input class="pt-in pin" id="fePin" type="text" inputmode="numeric" autocomplete="off" maxlength="12" aria-label="PIN do ProperHub" placeholder="PIN"></div>' + ERRO + bt('pinok', m ? 'Assinar com o PIN' : 'Continuar', 'p') + (m ? bt('mes', 'Voltar', '', doMes(m.mes)) : '')); if (erro) aviso(erro); T.el('fePin').focus();
+  }
+  async function pinOk(b) {
+    var c = T.el('fePin'), v = (c.value || '').trim(), f = depois; if (!v) { aviso('Digite o seu PIN.'); c.focus(); return; } b.disabled = true; aviso('');
+    try { await X.login(v); } catch (e) { b.disabled = false; if (!na('fech_pin')) return; if (e.tipo !== 'rede') c.value = ''; aviso(e.message); c.focus(); return; }
+    if (na('fech_pin') && depois === f) f();
+  }
+
+  // ── discordar ──
+  function telaNao(m, erro) {
+    T.abrir('fech_nao', 'Fechar ' + nome(m.mes), resumo(m) + '<div class="pt-k"><label for="feTxt"><b>O que não confere</b></label><textarea id="feTxt" rows="4" maxlength="600" placeholder="Diga o dia e o que aconteceu"' + (indo ? ' disabled' : '') + '>' + esc(S.txt || '') + '</textarea>' + ERRO + bt('mandar', indo ? 'Enviando…' : 'Enviar ao escritório', 'p', doMes(m.mes)) + bt('mes', 'Voltar', '', doMes(m.mes)) + '</div><div class="pt-s">O escritório responde aqui. Você ainda pode assinar depois. Se não houver acordo, o mês fica “contestado” e o pagamento segue o cálculo do sistema.</div>');
+    if (erro) aviso(erro);
+  }
+  async function mandar(m) {
+    if (indo) return; S.txt = T.el('feTxt').value; if (S.txt.trim().length < 3) { aviso('Escreva o que não confere.'); T.el('feTxt').focus(); return; }
+    indo = 'nao'; telaNao(m); var j, er = '';
+    try { j = await T.rpc('rh_fech_discordar', { uid: m.fechamento.uid, codigo: m.fechamento.codigo, texto: S.txt.trim() }); } catch (e) { er = e.tipo === 'pin' ? 'A sua sessão venceu: volte, digite o PIN e envie de novo.' : e.tipo === 'rede' ? 'Não foi enviado: ' + e.message + ' Tente de novo.' : e.message; }
+    indo = ''; if (j) { guarda(j.mes, 'Enviado. O escritório responde aqui.'); if (na('fech_nao')) { mes = m.mes; pintar(); window.scrollTo(0, 0); } } else if (na('fech_nao')) telaNao(m, er);
+  }
+
+  // ── baixar ──
+  async function entregar(b, n) {
+    var f; try { f = new File([b], n, { type: 'application/pdf' }); if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f] }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+    var a = document.createElement('a'), u = URL.createObjectURL(b); a.href = u; a.download = n; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 30000);
+  }
+  async function baixarMes(m) { var j = await T.rpc('rh_fech_meu_doc', { mes: m, baixar: true }); if (!j.confere) throw T.Erro('recusa', 'O espelho guardado não confere com o código. Avise o escritório.'); await entregar(E.pdf(j), E.arquivo(j)); }
+  async function baixar(m) {
+    if (indo) return; indo = 'baixar'; pintar(); var er = '';
+    try { await baixarMes(m); } catch (e) { er = e.tipo === 'pin' ? 'A sua sessão venceu: volte e digite o PIN.' : e.message; } indo = ''; if (na('fech')) { pintar(); if (er) aviso(er); }
+  }
+
+  // ── o termo de adesão e o acordo ──
+  var DOC = { adesao: 'Termo de adesão', acordo: 'Acordo de banco de horas' };
+  function doc(k) {
+    var d = Q[k], s = d.situacao, st = { falta: ['para assinar', 'a'], enviado: ['enviado', 'a'], recusado: ['refazer', 'a'], assinado: ['assinado', 'o'] }[s], at = ' data-doc="' + k + '"', ez = k === 'acordo' && !Q.dados.ez.certo, h = '';
+    if (s === 'assinado') h = '<div class="pt-s" style="margin-top:4px">Assinado em ' + E.brA(d.assinado_em) + '. Está guardado na sua ficha.</div>' + (d.caminho ? bt('verdoc', 'Ver o assinado', '', at) : '');
+    else if (s === 'enviado') h = '<div class="pt-s" style="margin-top:4px">Enviado em ' + E.quando(d.enviado_em).slice(0, 5) + '. O escritório está conferindo.</div>' + bt('verdoc', 'Ver o que enviei', '', at) + '<label class="pt-b">Enviar outro no lugar<input type="file" accept="application/pdf,.pdf" data-doc="' + k + '" style="position:absolute;opacity:0;width:1px;height:1px"></label>';
+    else {
+      h = '<div class="pt-s" style="margin-top:4px">' + (k === 'adesao' ? 'Permite assinar o mês e o holerite por aqui.' : 'Já sai com os seus dados.') + '</div>' + (s === 'recusado' ? '<div class="pt-av r">O escritório não aceitou: “' + esc(d.motivo) + '”. Baixe, assine e envie de novo.</div>' : '');
+      if (ez) h += '<div class="pt-av">O escritório ainda vai confirmar o saldo do EzPoint que entra no acordo. Depois disso você assina.</div>';
+      else h += bt('pdfdoc', '1. Baixar o PDF', '', at) + '<a class="pt-b" href="https://assinador.iti.br" target="_blank" rel="noopener">2. Abrir o Assinador gov.br</a><label class="pt-b p">' + (indo === k ? 'Enviando…' : '3. Enviar o PDF assinado') + '<input type="file" accept="application/pdf,.pdf" data-doc="' + k + '"' + (indo ? ' disabled' : '') + ' style="position:absolute;opacity:0;width:1px;height:1px"></label>';
+    }
+    return '<div class="pt-k' + (s === 'assinado' ? '' : ' fe-la') + '" id="feDoc_' + k + '"><div class="pt-l"><b>' + DOC[k] + '</b><span class="fe-st ' + st[1] + '">' + st[0] + '</span></div>' + h + '</div>';
+  }
+  function docs(erro) {
+    var y = window.scrollY, era = na('fech_docs');
+    T.abrir('fech_docs', 'Documentos do ponto', !Q ? (erro ? falha(erro, 'docs') : '<div class="pt-k"><div class="esq"></div><div class="esq"></div></div>')
+      : verde() + (Q.adesao.situacao === 'assinado' && Q.acordo.situacao === 'assinado' ? '' : '<div class="pt-k pt-s">Para cada um: baixe o PDF, assine no gov.br (conta prata ou ouro) e envie aqui o arquivo assinado. Se preferir, assine no papel com o escritório.</div>') + ERRO + doc('adesao') + doc('acordo'));
+    if (era) window.scrollTo(0, y);
+  }
+  function lerDocs() { var de = M.eu(); return T.rpc('rh_termo_meu', {}).then(function (j) { if (de !== M.eu()) return; Q = j; if (D) { D.adesao = j.adesao; D.acordo = j.acordo; } if (na('fech_docs') && !indo) docs(); }, function (e) { if (na('fech_docs') && !Q) docs(e); else if (na('fech_docs')) aviso(e.message); }); }
+  function abrirDocs() { if (!na('fech_docs')) window.scrollTo(0, 0); docs(); return lerDocs(); }
+  function novoPdf(u8) { var s = ''; for (var i = 0; i < u8.length; i += 32768) s += String.fromCharCode.apply(null, u8.subarray(i, i + 32768)); return s.slice(0, 1024).indexOf('%PDF') < 0 ? 'Escolha o arquivo em PDF que o gov.br devolveu.' : /\/ByteRange\s*\[/.test(s) ? '' : 'Este PDF não tem assinatura digital. Envie o arquivo que o gov.br devolveu depois de assinar, não o que você baixou aqui.'; }
+  async function enviar(k, f) {
+    if (indo) return; if (f.size > 5242880) return aviso('O arquivo passou de 5 MB. Envie o PDF que o gov.br devolveu.');
+    indo = k; docs(); var er = '', ok = false, eu = M.eu();
+    try {
+      var u8 = new Uint8Array(await f.arrayBuffer()), mau = novoPdf(u8); if (mau) throw T.Erro('recusa', mau);
+      var uid = T.novoUid('tp'), h = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', u8))).map(function (b) { return b.toString(16).padStart(2, '0'); }).join(''), r;
+      if (!M.crachaOk(M.sessao())) throw T.Erro('pin', '');
+      try { r = await X.comPrazo(M.url + '/storage/v1/object/rh-termos/' + Q.pasta + '/' + uid + '.pdf', { method: 'POST', headers: { apikey: M.anon, Authorization: 'Bearer ' + M.sessao().supa_token, 'Content-Type': 'application/pdf', 'x-upsert': 'false' }, body: new Blob([u8], { type: 'application/pdf' }) }, 60000); } catch (e) { throw T.Erro('rede', 'Sem conexão: o arquivo não subiu.'); }
+      if (!r.ok) throw T.Erro(r.status === 401 ? 'pin' : 'rede', 'O arquivo não subiu (' + r.status + ').');
+      var j = await T.rpc('rh_termo_enviar', { uid: uid, tipo: k, hash: h }); if (!j.ok) throw T.Erro('rede', j.erro); ok = true;
+    } catch (e) { er = e.tipo === 'pin' ? 'A sua sessão venceu: volte, digite o PIN e envie de novo.' : e.tipo === 'rede' ? e.message + ' Tente de novo.' : e.message || 'Não deu certo. Tente de novo.'; }
+    indo = ''; if (eu !== M.eu()) return; if (ok) { G = { t: 'Enviado. O escritório confere e guarda na sua ficha.', em: Date.now() }; await lerDocs(); T.guardaMeu('ponto_fech', D); } else if (na('fech_docs')) { docs(); aviso(er); }
+  }
+  async function verDoc(k) {
+    var d = Q[k], r; aviso('');
+    try { r = await X.comPrazo(M.url + '/storage/v1/object/authenticated/rh-termos/' + d.caminho, { headers: { apikey: M.anon, Authorization: 'Bearer ' + M.sessao().supa_token }, cache: 'no-store' }, 40000); if (!r.ok) throw 0; await entregar(new Blob([await r.arrayBuffer()], { type: r.headers.get('content-type') || 'application/pdf' }), E.arquivoTermo(k, Q.dados).replace(/pdf$/, d.caminho.split('.').pop())); }
+    catch (e) { aviso('O arquivo não abriu agora. Tente de novo com internet.'); }
+  }
+
+  M.corpo.addEventListener('click', function (ev) {
+    var b = ev.target.closest && ev.target.closest('[data-fe]'); if (!b || b.disabled) return; var m = b.dataset.mes, x = achar(m || mes), k = b.dataset.doc;
+    switch (b.dataset.fe) {
+      case 'mes': if (!indo) abrir(m); break;
+      case 'docs': if (!indo) abrirDocs(); break;
+      case 'menos': case 'mais': var v = b.dataset.fe === 'mais' ? (Math.floor(S.min / 30) + 1) * 30 : (Math.ceil(S.min / 30) - 1) * 30; S.min = Math.max(Math.min(30, x.disponivel), Math.min(x.disponivel, v)); S.mexeu = true; pintar(); var z = M.corpo.querySelector('[data-fe="' + b.dataset.fe + '"]'); if (z && !z.disabled) z.focus(); break;
+      case 'salvar': salvar(); break;
+      case 'digital': digital(x); break;
+      case 'pin': comPin(x); break;
+      case 'pinok': pinOk(b); break;
+      case 'nao': S = { txt: x.fechamento.situacao === 'discordou' ? x.fechamento.discordo : '' }; telaNao(x); T.el('feTxt').focus(); break;
+      case 'mandar': mandar(x); break;
+      case 'baixar': baixar(m); break;
+      case 'pdfdoc': entregar(E.termo(k, Q.dados), E.arquivoTermo(k, Q.dados)); break;
+      case 'verdoc': verDoc(k); break;
+    }
+  });
+  M.corpo.addEventListener('change', function (ev) {
+    var t = ev.target; if (t.name === 'feOp') { S.tipo = t.value; S.mexeu = true; pintar(); } else if (t.id === 'feOk') { S.ok = t.checked; if (S.ok) aviso(''); } else if (t.type === 'file' && t.dataset.doc && na('fech_docs') && t.files[0]) enviar(t.dataset.doc, t.files[0]);
+  });
+  M.corpo.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' && ev.target.id === 'fePin') { var b = M.corpo.querySelector('[data-fe="pinok"]'); if (b && !b.disabled) pinOk(b); } });
+
+  // ── os meses assinados também aparecem na lista de Documentos (#821), sem segunda assinatura. Com ela fora do ar, nada muda ──
+  function naLista() {
+    if (T.tela() !== 'doc_lista' || document.getElementById('feLista') || !D) return;
+    var L = D.meses.filter(function (m) { return m.fechamento.situacao === 'assinado'; }), K = ['adesao', 'acordo'].filter(function (k) { return D[k].situacao === 'assinado'; }); if (!L.length && !K.length) return;
+    var d = document.createElement('div'); d.id = 'feLista'; d.innerHTML = '<div class="pt-s" style="font-size:14px;margin:16px 0 8px">Ponto</div>' + ERRO + L.map(function (m) { var a = m.fechamento.funcionario; return '<div class="pt-k"><div class="pt-l"><b>Espelho de ponto, ' + E.mes(m.mes).toLowerCase().replace(' de ', '/') + '</b><span class="fe-st o">assinado</span></div><div class="pt-s" style="margin-top:3px">Assinado por você em ' + E.quando(a.em) + '</div><div class="pt-at">' + bt('mes', 'Ver', '', doMes(m.mes)) + bt('baixarl', 'Baixar', '', doMes(m.mes)) + '</div></div>'; }).join('') +
+      K.map(function (k) { return '<div class="pt-k"><div class="pt-l"><b>' + DOC[k] + '</b><span class="fe-st o">assinado</span></div><div class="pt-s" style="margin-top:3px">Assinado em ' + E.brA(D[k].assinado_em) + '</div>' + bt('docs', 'Ver') + '</div>'; }).join('');
+    M.corpo.appendChild(d);
+  }
+  M.corpo.addEventListener('click', async function (ev) { var b = ev.target.closest && ev.target.closest('[data-fe="baixarl"]'); if (!b || b.disabled) return; b.disabled = true; aviso(''); try { await baixarMes(b.dataset.mes); } catch (e) { aviso(e.tipo === 'pin' ? 'A sua sessão venceu: volte e digite o PIN.' : e.message); } b.disabled = false; });
+  new MutationObserver(naLista).observe(M.corpo, { childList: true });
+
+  PONTO.fech = { cartao: cartao, noEspelho: noEspelho };
+  function chegou(d) {
+    var f = (d && d.ficha) || {}; if (!f.bate_ponto || f.vinculo !== 'clt') return;
+    if (dono !== M.eu()) { D = null; Q = null; S = {}; G = null; indo = ''; lidoEm = 0; lendo = null; mes = ''; dono = M.eu(); }
+    if (!D) D = T.meu('ponto_fech');
+    T.pintarCartao(); var vai = function () { return ler().then(relido, function () {}); };
+    if (Date.now() - lidoEm > 60000 && !T.semRede() && M.crachaOk(M.sessao())) (window.PWAIT && PWAIT.silencioso ? PWAIT.silencioso(vai) : vai());
+  }
+  document.addEventListener('minha:pintou', function (ev) { chegou(ev.detail); });
+  if (M.d) chegou(M.d);
+})();
+</script>
+<!-- ████ FIM HUB VNOVO667 ████ -->
 </body>
 </html>
