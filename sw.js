@@ -19,6 +19,7 @@ const SCOPE_PREFIX = '/ProperHub/';
 const APP_SHELL = [
   '/ProperHub/',
   '/ProperHub/index.html',
+  '/ProperHub/minha.html',   // ProperCare-backlog#818: a Minha área abre sem sinal (marcar a diária) mesmo depois de uma versão nova
   '/ProperHub/manifest.webmanifest',
   '/ProperHub/icon-192.png',
   '/ProperHub/icon-512.png',

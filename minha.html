@@ -82,12 +82,22 @@ body{margin:0;background:var(--bg-app);color:var(--text-primary);font:15px/1.45 
          '<div class="lin"><span>Jornada</span><b>' + esc(dias(j.dias)) + ' · ' + esc(j.entrada) + '–' + esc(j.saida) +
            '<small>almoço ' + horas(j.almoco_min) + ' · ' + horas(j.semana_min) + ' por semana</small></b></div>' +
          '<div class="lin"><span>Bate ponto</span><b>' + (f.bate_ponto ? 'Sim' : 'Não') + '</b></div></div>';
-    h += '<div class="grade">' + PARTES.map(function (p) { return '<div class="parte"><div class="ico" aria-hidden="true">' + p[0] + '</div><b>' + esc(p[1]) + '</b><small>em breve</small></div>'; }).join('') + '</div>';
+    h += '<div class="grade">' + PARTES.map(function (p) { return '<div class="parte" data-parte="' + esc(p[1]) + '"><div class="ico" aria-hidden="true">' + p[0] + '</div><b>' + esc(p[1]) + '</b><small>em breve</small></div>'; }).join('') + '</div>';
     h += '<div class="pe">Algum dado errado? Fale com o RH.</div>';
     corpo.innerHTML = h;
+    MINHA.d = d;
+    try { document.dispatchEvent(new CustomEvent('minha:pintou', { detail: d })); } catch (e) {}
   }
+  /* As partes (Ponto, Diárias, Canhotos…) moram em blocos próprios: ouvem 'minha:pintou' e enchem o seu [data-parte="Nome"];
+     MINHA.inicio() volta ao começo. Sem sinal, a página abre com a última ficha lida neste aparelho (sem o CPF), da mesma pessoa. */
+  var MINHA = window.MINHA = { d: null, corpo: corpo, sessao: sessao, crachaOk: crachaOk, url: SUPA_URL, anon: SUPA_ANON,
+    eu: function () { var s = sessao() || {}; return String(s.id_tecnico || (s.tecnico && s.tecnico.id) || ''); },
+    inicio: function () { if (MINHA.d) pintar(MINHA.d); else carregar(); } };
+  function guardar(d) { try { var c = JSON.parse(JSON.stringify(d)); delete c.ficha.cpf; localStorage.setItem('minha_ficha_v1', JSON.stringify({ de: MINHA.eu(), d: c })); } catch (e) {} }
+  function guardada() { try { var g = JSON.parse(localStorage.getItem('minha_ficha_v1') || 'null'); return g && g.de && g.de === MINHA.eu() ? g.d : null; } catch (e) { return null; } }
   async function carregar() {
     var s = sessao();
+    if (!crachaOk(s) && navigator.onLine === false && guardada()) { var v = guardada(); v.semSinal = true; pintar(v); return; }   // sem sinal não há como entrar de novo: marca aqui e sobe depois do login
     if (!crachaOk(s)) { aviso('Entre de novo pelo Hub', 'A sua sessão venceu ou é de antes do login com PIN.', '<a href="index.html">Ir para o Hub</a>'); return; }
     var r = null, j = null, ctl = null, t = null;
     try { ctl = new AbortController(); t = setTimeout(function () { try { ctl.abort(); } catch (e) {} }, 15000); } catch (e) {}
@@ -96,18 +106,289 @@ body{margin:0;background:var(--bg-app);color:var(--text-primary);font:15px/1.45 
         headers: { apikey: SUPA_ANON, Authorization: 'Bearer ' + s.supa_token, 'Content-Type': 'application/json' }, body: JSON.stringify({ p: {} }) });
       try { j = await r.json(); } catch (e) { j = null; }
     } catch (e) {
+      var g = guardada(); if (g) { g.semSinal = true; pintar(g); return; }
       aviso('Sem conexão', 'Não deu para falar com o servidor.', '<button type="button" id="denovo">Tentar de novo</button>'); return;
     } finally { if (t) clearTimeout(t); }
     if (r.status === 401 || r.status === 403 || (j && j.code === '42501')) { aviso('Entre de novo pelo Hub', 'O servidor não reconheceu a sua sessão.', '<a href="index.html">Ir para o Hub</a>'); return; }
     if (!r.ok || !j) { aviso('A Minha área não abriu', String((j && j.message) || ('Erro ' + r.status)), '<button type="button" id="denovo">Tentar de novo</button>'); return; }
     if (j.tem_ficha !== true) { aviso('Sem ficha no RH', 'O seu cadastro de funcionário ainda não foi feito. Fale com o RH.', '<a href="index.html">Voltar ao Hub</a>'); return; }
-    pintar(j);
+    guardar(j); pintar(j);
   }
   corpo.addEventListener('click', function (ev) { if (ev.target && ev.target.id === 'denovo') { corpo.innerHTML = '<div class="sec"><div class="esq"></div></div>'; carregar(); } });
   try { var m = document.querySelector('meta[name="app-build"]'); document.getElementById('versao').textContent = 'Minha área · ' + (m ? m.content : ''); } catch (e) {}
   carregar();
 })();
 </script>
+<!-- ████ INICIO MINHA ÁREA · DIÁRIAS (ProperCare-backlog#818) ████ -->
+<style>
+.parte.viva{border-style:solid;cursor:pointer;color:var(--text-secondary);font:inherit;text-align:left;width:100%}
+.parte.viva b{color:var(--text-primary)}
+.dia-nav{display:flex;align-items:center;justify-content:space-between;background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:4px;margin-bottom:14px;text-align:center}
+.dia-nav button{background:none;border:0;color:var(--text-primary);font-size:26px;line-height:1;min-width:48px;min-height:48px;border-radius:8px;cursor:pointer}
+.dia-nav button:disabled{opacity:.25}
+.dia-nav b{display:block;font-size:16px}.dia-nav small{color:var(--text-secondary)}
+.dia-os{display:flex;align-items:center;justify-content:space-between;gap:10px;border:1px solid var(--border);border-radius:10px;padding:6px 6px 6px 12px;margin-bottom:10px;min-height:56px}
+.dia-os div{min-width:0;overflow-wrap:anywhere}.dia-os small{display:block;color:var(--text-secondary)}
+.dia-os button,.dia-lista button{background:none;border:0;color:#F59E0B;font-family:inherit;font-weight:600;font-size:14px;line-height:1.3;min-height:44px;padding:0 10px;cursor:pointer;flex:0 0 auto}
+.dia-lista{border:1px solid var(--border);border-radius:10px;margin-bottom:10px;max-height:50vh;overflow:auto}
+.dia-lista button{display:block;width:100%;text-align:left;color:var(--text-primary);font-weight:400;padding:8px 12px;border-top:1px solid #2B3544}
+.dia-lista button:first-child{border-top:0}
+.dia-b{display:block;width:100%;min-height:52px;border-radius:10px;border:0;background:#C0392B;color:#fff;font-family:inherit;font-weight:700;font-size:16px;cursor:pointer}
+.dia-ok{display:flex;align-items:center;justify-content:center;min-height:52px;border-radius:10px;border:1px solid #22C55E;background:#14532D;font-weight:700;font-size:16px}
+.dia-b.leve{background:none;border:1px solid var(--border);color:#D1D5DB;font-weight:600;font-size:15px;min-height:46px;margin-top:10px}
+.dia-tot{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding-bottom:6px}.dia-tot span{color:var(--text-secondary)}.dia-tot b{font-size:21px}
+.dia-lin span{white-space:nowrap}.dia-lin b{overflow-wrap:anywhere}
+.dia-nota{color:var(--text-secondary);font-size:14px}
+.dia-av{background:#3B2A12;border:1px solid #92600E;border-radius:12px;padding:10px 14px;margin-bottom:14px;font-size:14px}
+.dia-av button,.dia-av a{display:inline-flex;align-items:center;background:none;border:0;color:#FBBF24;font-family:inherit;font-weight:600;font-size:14px;min-height:44px;padding:0;margin-right:16px;text-decoration:none;cursor:pointer}
+</style>
+<script>
+/* Diárias na Minha área (ProperCare-backlog#818): um toque diz "trabalhei fora neste dia". O valor, a marca na ficha e o mês fechado são do
+   banco (rh_diaria_minhas/marcar/desfazer/trocar_os). O toque entra primeiro numa fila deste celular, da pessoa logada, e sobe na hora ou
+   quando o sinal voltar; cada envio tem um código próprio, então repetir não marca em dobro. O que o banco recusa vira aviso, nunca some. */
+(function () {
+  'use strict';
+  var MES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  var SEM = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+  var S = { aberta: false, empurrou: false, dia: '', navegou: false, trocando: false, escolha: {}, feitos: 0, enviando: false, parado: '', erro: '', eu: '' };
+
+  function T(s) { return String(s == null ? '' : s).trim(); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function reais(v) { return 'R$ ' + (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function utc(iso) { return new Date(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10))); }
+  function soma(iso, n) { var d = utc(iso); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+  function ddmm(iso) { return iso.slice(8, 10) + '/' + iso.slice(5, 7); }
+  function semana(iso) { return SEM[utc(iso).getUTCDay()]; }
+  function osTxt(o) { var n = o ? T(o.numero || o.id) : ''; return o ? (/^OS/i.test(n) ? '' : 'OS ') + n : 'sem OS'; }
+  function uid() { return 'dia-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12); }
+
+  // ── o que fica no celular: por pessoa — as últimas leituras (um mês cada), a fila e os avisos ───────────────────────────
+  function chave() { return 'minha_diarias_v1:' + S.eu; }
+  // a página é de quem a abriu: outra pessoa entrou (noutra aba, pelo Hub) ⇒ recomeça com ela, sem gravar nada
+  function outra() { if (!S.eu || S.eu === MINHA.eu()) return false; location.replace(location.pathname); return true; }
+  function ler() {
+    var g = null; try { g = JSON.parse(localStorage.getItem(chave()) || 'null'); } catch (e) {}
+    g = g && typeof g === 'object' ? g : {};
+    return { meses: g.meses || {}, recebe: g.recebe, dif: g.dif || 0, de: g.de || '', valores: g.valores || [], os: g.os || [], fila: g.fila || [], avisos: g.avisos || [] };
+  }
+  function mudar(f) {
+    var g = ler(); f(g);
+    S.cheio = false;
+    try { localStorage.setItem(chave(), JSON.stringify(g)); return true; } catch (e) {}
+    g.meses = {}; g.os = [];                                                 // celular cheio: a fila e os avisos valem mais que as listas
+    try { localStorage.setItem(chave(), JSON.stringify(g)); return true; } catch (e) { S.cheio = true; return false; }
+  }
+  // o dia em Brasília; relógio do celular errado: vale a diferença (ms) para o banco vista na última leitura
+  function hoje() { var d = new Date(Date.now() + ler().dif); try { return d.toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' }); } catch (e) { return new Date(d.getTime() - 3 * 3600e3).toISOString().slice(0, 10); } }
+  function valorEm(g, dia) { var v = g.valores.filter(function (x) { return x.desde <= dia; })[0]; return v ? Number(v.valor) || 0 : 0; }      // vêm do mais novo para o mais antigo
+
+  // o mês como a pessoa deve ver: a última leitura + o que ainda está na fila
+  function vista(mes) {
+    var g = ler(), m = g.meses[mes], ds = ((m && m.dias) || []).slice();
+    g.fila.forEach(function (q) {
+      if (q.t === 'marcar' && q.dia.slice(0, 7) === mes && !ds.some(function (d) { return d.dia === q.dia && !d.anulada; }))
+        ds.push({ dia: q.dia, valor: valorEm(g, q.dia), origem: 'celular', uid: q.uid, os: q.os || null, anulada: null, espera: true });
+      if (q.t === 'desfazer') ds = ds.filter(function (d) { return d.uid !== q.uid; });
+      if (q.t === 'os') ds = ds.map(function (d) { return d.uid === q.uid && !d.anulada ? Object.assign({}, d, { os: q.os || null, espera: true }) : d; });
+    });
+    ds.sort(function (a, b) { return a.dia < b.dia ? 1 : a.dia > b.dia ? -1 : (a.anulada ? 1 : 0) - (b.anulada ? 1 : 0); });
+    var vivas = ds.filter(function (d) { return !d.anulada; });
+    return { lida: !!m, fechado: !!(m && m.fechado), dias: ds, n: vivas.length, total: vivas.reduce(function (a, d) { return a + (Number(d.valor) || 0); }, 0) };
+  }
+
+  // ── o banco ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  // tipo do erro: 'rede' (tenta de novo sozinho) · 'login' · 'espera' (servidor com problema ou sem a função: guarda) · 'recusou' (regra)
+  async function rpc(fn, p) {
+    var s = MINHA.sessao(), c = new AbortController(), t = setTimeout(function () { c.abort(); }, 20000), r, j = null;
+    function erro(m, tipo) { clearTimeout(t); var e = new Error(m); e.tipo = tipo; return e; }
+    if (!MINHA.crachaOk(s)) throw erro('Entre de novo pelo Hub.', 'login');
+    try {
+      r = await fetch(MINHA.url + '/rest/v1/rpc/' + fn, { method: 'POST', signal: c.signal, body: JSON.stringify({ p: p || {} }),
+        headers: { apikey: MINHA.anon, Authorization: 'Bearer ' + s.supa_token, 'Content-Type': 'application/json' } });
+      var txt = await r.text(); try { j = JSON.parse(txt); } catch (e) {}
+    } catch (e) { throw erro('Sem conexão com o servidor.', 'rede'); }
+    clearTimeout(t);
+    if (r.ok && j) return j;
+    var cod = (j && j.code) || '';
+    if (r.status === 401 || r.status === 403 || cod === '42501') throw erro('Entre de novo pelo Hub.', 'login');
+    if (cod === 'P0001') throw erro(String(j.message || 'O banco recusou.'), 'recusou');
+    throw erro('O servidor não respondeu direito. Tente de novo daqui a pouco.', 'espera');
+  }
+  function guardarMes(d) {
+    mudar(function (g) {
+      g.recebe = d.recebe === true;
+      if (!d.dias) { g.meses = {}; return; }                                  // sem a marca e sem nada a receber
+      var dif = Date.parse(d.agora) - Date.now(); g.dif = Math.abs(dif) > 60000 ? dif : 0;
+      g.de = d.de || ''; g.valores = d.valores || []; g.os = d.os || [];
+      g.meses[d.mes] = { dias: d.dias || [], fechado: !!d.fechado };
+      Object.keys(g.meses).sort().slice(0, -3).forEach(function (k) { delete g.meses[k]; });
+    });
+  }
+  async function buscar(mes) {
+    if (outra()) return;
+    var feitos = S.feitos;
+    try {
+      var d = await rpc('rh_diaria_minhas', mes ? { mes: mes } : {});
+      if (outra()) return;
+      if (feitos !== S.feitos) return buscar(mes);                         // um envio terminou no meio: esta resposta já nasceu velha
+      S.erro = ''; guardarMes(d); acertarDia(); if (!S.enviando && S.parado !== 'login') S.parado = '';
+    } catch (e) { S.erro = e.tipo === 'recusou' ? '' : e.message; if (e.tipo === 'login') S.parado = 'login'; S.semFuncao = e.tipo === 'espera'; }
+    pintar();
+  }
+
+  // ── a fila: um envio de cada vez, na ordem dos toques ───────────────────────────────────────────────────────────────────
+  var FN = { marcar: 'rh_diaria_marcar', desfazer: 'rh_diaria_desfazer', os: 'rh_diaria_trocar_os' };
+  async function enviar() {
+    if (S.enviando || outra()) return; S.enviando = true;
+    var mandou = {};
+    try {
+      while (!outra()) {
+        var q = ler().fila[0]; if (!q) { S.parado = ''; break; }
+        mudar(function (g) { if (g.fila[0] && g.fila[0].n === q.n) g.fila[0].tentou = 1; });
+        var r = null, ruim = '';
+        try {
+          r = await rpc(FN[q.t], q.t === 'marcar' ? { dia: q.dia, uid: q.uid, id_os: q.os ? q.os.id : '' } : q.t === 'desfazer' ? { uid: q.uid } : { uid: q.uid, envio: q.n, id_os: q.os ? q.os.id : '' });
+        } catch (e) { if (e.tipo !== 'recusou') { S.parado = e.tipo; break; } ruim = e.message; }
+        S.feitos++; mandou[q.dia.slice(0, 7)] = 1;                             // a resposta é da fila de quem abriu a página (S.eu), mesmo que outra pessoa tenha entrado agora
+        var gravou = mudar(function (g) {
+          g.fila = g.fila.filter(function (x) { return x.n !== q.n && !(ruim && q.t === 'marcar' && x.uid === q.uid); });
+          if (ruim) g.avisos.push({ n: q.n, txt: (q.t === 'marcar' ? 'A diária de ' + ddmm(q.dia) + ' não entrou: ' : q.t === 'desfazer' ? 'A diária de ' + ddmm(q.dia) + ' não foi desfeita: ' : 'A OS de ' + ddmm(q.dia) + ' não mudou: ') + ruim });
+          else {
+            if (r.os_recusada) g.avisos.push({ n: q.n, txt: 'A diária de ' + ddmm(q.dia) + ' entrou sem OS: a OS escolhida não aceita mais lançamento.' });
+            var m = g.meses[q.dia.slice(0, 7)];
+            if (m) { m.dias = m.dias.filter(function (d) { return d.uid !== q.uid && !(r.diaria && d.id === r.diaria.id); }); if (r.diaria && !(r.diaria.anulada && r.diaria.anulada.tipo === 'desfeita') && q.t !== 'desfazer') m.dias.push(r.diaria); }
+          }
+        });
+        if (!gravou) { S.parado = 'espera'; break; }      // sem isto, o mesmo envio se repetiria sem fim
+        pintar();
+      }
+    } finally { S.enviando = false; }
+    pintar();
+    Object.keys(mandou).forEach(function (m) { buscar(m); });
+  }
+  function por(q) {
+    if (outra()) return;
+    q.n = uid(); if (q.t === 'marcar') q.uid = q.n;
+    if (!mudar(function (g) {
+      if (q.t === 'desfazer') {
+        var i = g.fila.findIndex(function (x) { return x.t === 'marcar' && x.uid === q.uid; });
+        g.fila = g.fila.filter(function (x) { return !(x.t === 'os' && x.uid === q.uid && !x.tentou); });
+        if (i >= 0 && !g.fila[i].tentou) { g.fila.splice(i, 1); return; }          // nunca saiu do celular: basta tirar da fila
+      }
+      if (q.t === 'os') {
+        var j = g.fila.findIndex(function (x) { return x.uid === q.uid && x.t !== 'desfazer' && !x.tentou; });
+        if (j >= 0) { g.fila[j].os = q.os; return; }                                 // ainda não saiu: só troca a OS que vai junto
+      }
+      g.fila.push(q);
+    })) { pintar(); return; }
+    S.erro = ''; pintar(); enviar();
+  }
+
+  // ── a tela ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  function pintar() { if (S.aberta) tela(); else cartao(); }
+  function cartao() {
+    var el = document.querySelector('[data-parte="Diárias"]'); if (!el) return;
+    var g = ler(), pend = g.fila.length;
+ if (g.recebe === false && !pend && !g.avisos.length && !Object.keys(g.meses).length) { el.hidden = true; return; }         // só quem tem a marca (ou ainda tem a receber)
+    el.hidden = false; if (g.recebe === undefined) return;                                      // nunca leu: fica como está
+    var h = hoje(), v = vista(h.slice(0, 7)); S.doCartao = S.visto = h;
+    var tem = v.dias.some(function (d) { return d.dia === h && !d.anulada; });
+    el.classList.add('viva'); el.setAttribute('role', 'button'); el.tabIndex = 0;
+    el.querySelector('small').textContent = g.avisos.length ? 'há um aviso para você' : v.n + ' em ' + MES[+h.slice(5, 7) - 1] + '' + (g.recebe ? ' · hoje ' + (tem ? 'marcada' : 'não marcada') : '') + (pend ? ' · ' + pend + ' para enviar' : '');
+  }
+  function sugerida(dia) { return ler().os.filter(function (o) { return o.dia === dia; })[0] || null; }
+  function osDoDia(d) { if (d) return d.os || null; return S.dia in S.escolha ? S.escolha[S.dia] : sugerida(S.dia); }
+  function tela() {
+    var g = ler(), h = hoje(), dia = S.dia || (S.dia = h), mes = dia.slice(0, 7), v = vista(mes), c = MINHA.corpo, x = '';
+    var rol = window.scrollY; S.visto = h;
+    document.querySelector('.top h1').textContent = 'Diárias';
+    g.avisos.forEach(function (a) { x += '<div class="dia-av" role="alert">' + esc(a.txt) + '<br><button type="button" data-dg="ciente" data-dn="' + esc(a.n) + '">Entendi</button></div>'; });
+    if (S.cheio) x += '<div class="dia-av" role="alert">Este celular está sem espaço para guardar o que você marca. Libere espaço e tente de novo.</div>';
+    if (S.parado === 'login') x += '<div class="dia-av" role="alert">A sua sessão venceu.' + (g.fila.length ? ' O que você marcou está guardado neste celular e sobe quando você entrar.' : '') + '<br><a href="index.html">Entrar pelo Hub</a></div>';
+    else if (S.erro) x += '<div class="dia-av" role="alert">' + esc(S.erro) + (g.fila.length ? ' O que você marcou está guardado neste celular.' : '') + '<br><button type="button" data-dg="denovo">Tentar de novo</button></div>';
+    if (g.recebe === false && !Object.keys(g.meses).length) { c.innerHTML = x + '<div class="aviso"><b>Diárias</b>A sua ficha não tem a marca "recebe diária". Fale com o RH.</div>'; return; }
+    var vivo = v.dias.filter(function (d) { return d.dia === dia && !d.anulada; })[0], morta = v.dias.filter(function (d) { return d.dia === dia && d.anulada; })[0];
+    x += '<div class="dia-nav"><button type="button" data-dg="dia" data-dn="-1" aria-label="Dia anterior"' + (g.de && dia <= g.de ? ' disabled' : '') + '>‹</button><div><b>' + (dia === h ? 'Hoje' : dia === soma(h, -1) ? 'Ontem' : semana(dia).replace(/^./, function (l) { return l.toUpperCase(); })) + '</b><small>' + semana(dia) + ', ' + ddmm(dia) + '</small></div>' +
+      '<button type="button" data-dg="dia" data-dn="1" aria-label="Dia seguinte"' + (dia >= h ? ' disabled' : '') + '>›</button></div>';
+    x += '<div class="sec">';
+    if (!v.lida && !vivo && !g.de) x += '<div class="esq" style="width:60%"></div><div class="esq"></div>';
+    else if (vivo && (vivo.origem === 'escritorio' || vivo.os_escritorio || v.fechado || g.recebe === false)) x += '<div class="dia-ok">✓ Diária marcada</div><p class="dia-nota">' + esc(osTxt(vivo.os)) + (v.fechado ? ' · mês fechado pelo escritório' : vivo.origem === 'escritorio' ? ' · lançada pelo escritório' : vivo.os_escritorio ? ' · OS conferida pelo escritório' : '') + '. Para mudar, fale com o RH.</p>';
+    else if (v.fechado) x += '<div class="dia-nota">As diárias deste mês já foram fechadas pelo escritório. Se faltou um dia, fale com o RH.</div>';
+    else if (g.recebe === false) x += '<div class="dia-nota">A sua ficha não tem mais a marca "recebe diária". Para marcar um dia, fale com o RH.</div>';
+    else if (!vivo && morta) x += '<div class="dia-nota">O escritório anulou a diária deste dia: ' + esc(morta.anulada.motivo) + '. Para mudar, fale com o RH.</div>';
+    else {
+      var os = osDoDia(vivo), sug = sugerida(dia);
+      x += '<h2>OS DO SERVIÇO (OPCIONAL)</h2><div class="dia-os"><div>' + (os ? esc(osTxt(os)) + (os.cliente ? ' · ' + esc(os.cliente) : '') : 'Sem OS') +
+        '<small>' + (os ? (vivo ? 'entra no custo desta OS' : sug && sug.id === os.id ? 'sugerida pela sua agenda' + (dia === h ? ' de hoje' : ' do dia') : 'escolhida por você') : (g.os.length ? 'escolha, se for o caso' : 'você não está em nenhuma OS aberta')) + '</small></div>' +
+        (g.os.length ? '<button type="button" data-dg="trocar" aria-expanded="' + S.trocando + '">' + (S.trocando ? 'Fechar' : os ? 'Trocar' : 'Escolher') + '</button>' : '') + '</div>';
+      if (S.trocando) x += '<div class="dia-lista">' + g.os.map(function (o, i) { return '<button type="button" data-dg="os" data-dn="' + i + '">' + esc(osTxt(o)) + (o.cliente ? ' · ' + esc(o.cliente) : '') + (o.dia ? ' <small>(' + ddmm(o.dia) + ')</small>' : '') + '</button>'; }).join('') + '<button type="button" data-dg="os" data-dn="-1">Deixar sem OS</button></div>';
+      x += vivo ? '<div class="dia-ok" role="status">✓ Diária marcada</div><button type="button" class="dia-b leve" data-dg="desfazer">Desfazer</button>' : '<button type="button" class="dia-b" data-dg="marcar">Trabalhei fora neste dia</button>';
+    }
+    x += '</div><div class="sec"><h2>' + MES[+mes.slice(5, 7) - 1].toUpperCase() + '</h2><div class="dia-tot">' + (v.lida || v.n ? '<span>' + v.n + (v.n === 1 ? ' dia fora' : ' dias fora') + '</span><b>' + reais(v.total) + '</b>' : '<span>—</span>') + '</div>';
+    if (!v.lida) x += '<div class="dia-nota">' + (S.erro || S.parado ? 'Sem a lista deste mês por enquanto.' : 'Carregando…') + '</div>';
+    x += v.dias.map(function (d) {
+      var t = esc(osTxt(d.os));
+      return '<div class="lin dia-lin"><span>' + semana(d.dia).slice(0, 3) + ', ' + ddmm(d.dia) + '</span><b>' + (d.anulada ? '<s>' + t + '</s><small>anulada: ' + esc(d.anulada.motivo) + '</small>' : t + (d.espera ? '<small>' + (S.enviando ? 'enviando…' : 'guardada no celular: sobe com sinal, ao abrir o Hub') + '</small>' : d.origem === 'escritorio' ? '<small>lançada pelo escritório</small>' : '')) + '</b></div>';
+    }).join('') + '</div>';
+    c.innerHTML = x; window.scrollTo(0, rol);
+  }
+  function abrir(semEmpurrar) {
+    S.aberta = true; S.dia = hoje(); S.navegou = false; S.trocando = false; S.escolha = {};
+    if (!semEmpurrar) { try { history.pushState({ parte: 'diarias' }, '', '#diarias'); S.empurrou = true; } catch (e) {} }
+    tela(); window.scrollTo(0, 0); buscar(''); enviar();
+  }
+  // virou o dia, ou a leitura corrigiu o relógio: quem estava no "Hoje" continua no Hoje (true = mudou)
+  function acertarDia() {
+    var h = hoje(); if (!S.aberta || S.visto === h) return false;
+    if (!S.navegou || S.dia > h) { S.dia = h; S.trocando = false; } S.visto = h; return true;
+  }
+  function fechar() { S.aberta = false; S.empurrou = false; document.querySelector('.top h1').textContent = 'Minha área'; MINHA.inicio(); }
+
+  function pintou() {
+    if (!S.eu) S.eu = MINHA.eu(); else if (outra()) return;
+    if (S.aberta || (location.hash === '#diarias' && ler().recebe !== undefined)) { if (S.aberta) tela(); else abrir(true); return; }
+    cartao(); buscar(''); enviar();
+  }
+  document.addEventListener('minha:pintou', pintou); if (MINHA.d) pintou();             // sem sinal a página pode ter pintado antes de este bloco carregar
+  window.addEventListener('popstate', function () { if (S.aberta && location.hash !== '#diarias') fechar(); });
+  document.querySelector('.top .volta').addEventListener('click', function (ev) {
+    if (!S.aberta) return; ev.preventDefault();
+    if (S.empurrou) history.back(); else { try { history.replaceState(null, '', location.pathname); } catch (e) {} fechar(); }
+  });
+  function ehCartao(ev) { var p = ev.target.closest && ev.target.closest('[data-parte="Diárias"].viva'); return !!p; }
+  MINHA.corpo.addEventListener('keydown', function (ev) { if ((ev.key === 'Enter' || ev.key === ' ') && ehCartao(ev)) { ev.preventDefault(); abrir(); } });
+  MINHA.corpo.addEventListener('click', function (ev) {
+    if (!S.aberta) { if (ehCartao(ev)) abrir(); return; }
+    var b = ev.target.closest('[data-dg]'); if (!b || b.disabled) return;
+    if (outra()) return;
+    if (acertarDia()) { tela(); buscar(''); return; }                            // a tela era de ontem: mostra o dia certo antes de aceitar o toque
+    var a = b.getAttribute('data-dg'), n = b.getAttribute('data-dn'), g = ler();
+    var vivo = vista(S.dia.slice(0, 7)).dias.filter(function (d) { return d.dia === S.dia && !d.anulada; })[0];
+    if (a === 'dia') {
+      var antes = S.dia.slice(0, 7); S.dia = soma(S.dia, +n); if (S.dia > hoje()) S.dia = hoje(); S.navegou = S.dia !== hoje(); S.trocando = false; tela();
+      if (S.dia.slice(0, 7) !== antes) buscar(S.dia.slice(0, 7));
+    }
+    else if (a === 'trocar') { S.trocando = !S.trocando; tela(); }
+    else if (a === 'os') {
+      var o = +n >= 0 ? g.os[+n] : null, os = o ? { id: o.id, numero: o.numero, cliente: o.cliente } : null; S.trocando = false;
+      if (vivo) { if (((vivo.os || {}).id || '') !== ((os || {}).id || '')) por({ t: 'os', uid: vivo.uid, dia: S.dia, os: os }); else tela(); }
+      else { S.escolha[S.dia] = os; tela(); }
+    }
+    else if (a === 'marcar') { if (vivo) return; var e = osDoDia(null); S.trocando = false; por({ t: 'marcar', dia: S.dia, os: e ? { id: e.id, numero: e.numero, cliente: e.cliente } : null }); }
+    else if (a === 'desfazer') { if (vivo) { S.escolha[S.dia] = vivo.os || null; por({ t: 'desfazer', uid: vivo.uid, dia: S.dia }); } }
+    else if (a === 'ciente') { mudar(function (x) { x.avisos = x.avisos.filter(function (y) { return y.n !== n; }); }); tela(); }
+    else if (a === 'denovo') { S.erro = ''; S.parado = ''; tela(); buscar(S.dia.slice(0, 7)); enviar(); }
+  });
+  // o sinal voltou, a pessoa voltou para a página, ou de 30 em 30 s enquanto houver o que enviar (com a página fechada, quem envia é o Hub)
+  function tentar() { if (S.eu && !outra() && ler().fila.length && navigator.onLine !== false) enviar(); }
+  function voltou() { if (!S.eu || outra()) return; acertarDia(); pintar(); buscar(S.aberta ? S.dia.slice(0, 7) : ''); tentar(); }
+  window.addEventListener('online', tentar);
+  window.addEventListener('storage', function (ev) { if (S.eu && ev.key === 'proper_session') outra(); else if (S.eu && ev.key === chave()) pintar(); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) voltou(); });
+  setInterval(function () { tentar(); if (S.eu && S.visto !== undefined && !document.hidden) { if (S.aberta ? acertarDia() : S.doCartao !== hoje()) voltou(); } }, 30000);
+})();
+</script>
+<!-- ████ FIM MINHA ÁREA · DIÁRIAS ████ -->
 <!-- ═══════════════════════════════════════════════════════════════════════════
      PWAIT v1 — A ESPERA FICA VISÍVEL, SEMPRE (+ GUARDA DE BOTÃO)   · hoje: v4
      Pedido do Fernando em 17/09/2026: "sempre programar pensando em otimizar
