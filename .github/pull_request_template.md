@@ -27,7 +27,7 @@ Closes GrupoTap/ProperCare-backlog#N
 
 **Risco:** sem risco · testar no celular depois do merge
 
-**SQL:** nenhum · rodar ANTES do merge: SQL_NOVO<N> — veredito esperado: …
+**SQL:** nenhum · rodar ANTES do merge: SQL_NOVO… — veredito esperado: …
 
 **GAS:** nenhum · `gas/` muda — funções de editor depois do ✅: … — cada action tocada: migrou ou FICA NO GAS (motivo)
 
